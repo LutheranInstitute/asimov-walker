@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:transparent}canvas{display:block}</style>
+<script type="importmap">{"imports":{
+ "three":"./lib/three.module.js",
+ "three/examples/jsm/":"./lib/three/examples/jsm/",
+ "urdf-loader":"./lib/URDFLoader.js"}}</script>
+</head><body><canvas id="cv" width="300" height="440"></canvas>
+<script type="module">
+import * as THREE from "three";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import URDFLoader from "urdf-loader";
+const W=300,Hc=440, cv=document.getElementById("cv");
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,preserveDrawingBuffer:true});
+renderer.setClearColor(0x000000,0); renderer.setPixelRatio(1); renderer.setSize(W,Hc,false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene=new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff,0x445056,1.15));
+const key=new THREE.DirectionalLight(0xffffff,1.6); scene.add(key);
+const rim=new THREE.DirectionalLight(0x9ff6ff,0.5); scene.add(rim);
+const MAT={cream:new THREE.MeshStandardMaterial({color:0xece3cf,roughness:.82,metalness:.03}),
+ graphite:new THREE.MeshStandardMaterial({color:0x3b3f43,roughness:.7,metalness:.12})};
+const rig=new THREE.Group(); rig.rotation.x=-Math.PI/2; scene.add(rig);
+let H=1, cam=null;
+const stl=new STLLoader(); const pend=[];
+const urdf=await (await fetch("m/urdf/asimov_1_25dof.urdf")).text();
+const loader=new URDFLoader();
+loader.loadMeshCb=(path,manager,material,cb)=>{
+  const name=path.split("/").pop(); const c=material&&material.color;
+  const mat=c&&c.b>c.r+.05?MAT.cream:MAT.graphite;
+  pend.push(fetch("m/meshes/"+name).then(r=>r.arrayBuffer()).then(b=>{const g=stl.parse(b);g.computeVertexNormals();cb(new THREE.Mesh(g,mat));}));
+};
+const robot=loader.parse(urdf,"m/urdf/"); rig.add(robot);
+await Promise.all(pend); await new Promise(r=>setTimeout(r,50));
+function fit(){ scene.updateMatrixWorld(true); const b=new THREE.Box3().setFromObject(robot); return b; }
+for(const n of Object.keys(robot.joints)) if(robot.joints[n].jointType!=="fixed") robot.setJointValue(n,0);
+scene.updateMatrixWorld(true); const b0=new THREE.Box3().setFromObject(robot,true); H=b0.max.y-b0.min.y;
+const fh=H*1.3, fw=fh*W/Hc;
+cam=new THREE.OrthographicCamera(-fw/2,fw/2,fh*0.5,-fh*0.5,-10,10);
+function setView(azDeg,elDeg){
+  const a=azDeg*Math.PI/180, e=(elDeg||6)*Math.PI/180, tgt=new THREE.Vector3(0,H*0.6,0);
+  // az 0 = front (+x), az 90 = robot's right side (+z three)
+  cam.position.set(Math.cos(a)*Math.cos(e)*3, H*0.5+Math.sin(e)*3, Math.sin(a)*Math.cos(e)*3);
+  cam.lookAt(tgt); cam.updateProjectionMatrix();
+  // lights follow camera so every view is lit alike
+  key.position.copy(cam.position).add(new THREE.Vector3(0,3,0)).applyAxisAngle(new THREE.Vector3(0,1,0),0.6);
+  rim.position.copy(cam.position).multiplyScalar(-1).add(new THREE.Vector3(0,2,0));
+}
+const NAMES=Object.keys(robot.joints).filter(n=>robot.joints[n].jointType!=="fixed");
+window.snap=(pose,az,el)=>{
+  for(const n of NAMES) robot.setJointValue(n,0);
+  for(const k in pose){ if(robot.joints[k]) robot.setJointValue(k,pose[k]); }
+  // ground: drop lowest point to y=0
+  rig.position.y=0; scene.updateMatrixWorld(true);
+  const b=new THREE.Box3().setFromObject(robot,true); rig.position.y=-b.min.y;
+  setView(az,el); renderer.render(scene,cam); return cv.toDataURL("image/png");
+};
+window.info={H,NAMES,meshes:(()=>{let k=0;robot.traverse(o=>{if(o.isMesh)k++});return k})()};
+window.READY=true;
+</script></body></html>
