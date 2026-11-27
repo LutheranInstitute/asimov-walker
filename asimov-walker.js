@@ -3,6 +3,7 @@
  * Sprites renderizados (three.js + urdf-loader) del modelo Asimov 1 25-DOF © Menlo Research,
  * sin modificar · CERN-OHL-S-2.0 · github.com/menloresearch/asimov-1
  * API: walkTo(target) point(target) wave() nod() say(text,lang) tour(steps) stop() describe(el)
+ *      play(plan) receipts()  · plan = ae.walk/0.1 from Hermes walk_plan; runs only after a human hold
  * window.ASIMOV_WALKER = primer <asimov-walker> en la página. Sin dependencias.
  */
 (() => {
@@ -18,6 +19,57 @@ const LABEL = {
 };
 const VOICE = {es:"es-MX", en:"en-US", pt:"pt-BR"};
 const RM = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : {matches:false};
+const PLAN_SCHEMA = "ae.walk/0.1", AUTH = "HUMAN://ROOT", HOLD_MS = 900, MAX_STEPS = 16, MAX_TEXT = 280;
+const VERBS = {walkTo:"🚶", point:"👉", say:"💬", wave:"👋", nod:"🙂"};
+const SHEET = {
+  es: {title: n => `Asimov propone ${n} pasos · mantén presionado para aprobar`, hold: "Mantén presionado para aprobar",
+       no: "Rechazar", close: "Cerrar", bad: "Plan no válido · no se ejecuta", other: "Ojo: el plan se hizo para otra página:",
+       rc: "recibo del plan", ok: "Aprobado por ti", ko: "Rechazado por ti", hint: "Mantén 1 segundo (ratón, dedo, Espacio o Enter). Esc rechaza."},
+  en: {title: n => `Asimov proposes ${n} steps · press and hold to approve`, hold: "Press and hold to approve",
+       no: "Refuse", close: "Close", bad: "Invalid plan · not run", other: "Note: this plan was made for another page:",
+       rc: "plan receipt", ok: "Approved by you", ko: "Refused by you", hint: "Hold for 1 second (mouse, finger, Space or Enter). Esc refuses."},
+  pt: {title: n => `Asimov propõe ${n} passos · mantenha pressionado para aprovar`, hold: "Mantenha pressionado para aprovar",
+       no: "Recusar", close: "Fechar", bad: "Plano inválido · não é executado", other: "Atenção: o plano foi feito para outra página:",
+       rc: "recibo do plano", ok: "Aprovado por você", ko: "Recusado por você", hint: "Segure 1 segundo (mouse, dedo, Espaço ou Enter). Esc recusa."}
+};
+// canonical JSON: sorted keys, no spaces — byte-identical to Python json.dumps(sort_keys=True, ensure_ascii=False, separators=(",",":"))
+const canon = v => Array.isArray(v) ? "[" + v.map(canon).join(",") + "]"
+  : (v && typeof v === "object") ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}"
+  : JSON.stringify(v);
+async function sha256hex(str){
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function planBody(p){
+  const b = {schema: p.schema, page: p.page, dom_digest_sha256: p.dom_digest_sha256, steps: p.steps, created: p.created};
+  if (p.goal) b.goal = p.goal;
+  b.prev = (p.receipt && p.receipt.prev) || "GENESIS"; b.authority = AUTH;
+  return b;
+}
+function planErrors(p){                      // same rules as hermes/walk_plan.py validate()
+  const e = [], str = x => typeof x === "string";
+  if (!p || typeof p !== "object" || Array.isArray(p)) return ["plan must be an object"];
+  if (p.schema !== PLAN_SCHEMA) e.push("schema must be " + PLAN_SCHEMA);
+  if (!p.page || typeof p.page !== "object" || !str(p.page.url ?? "") || !str(p.page.title ?? "")) e.push("page must be {url, title}");
+  if (!/^[0-9a-f]{64}$/.test(String(p.dom_digest_sha256 || ""))) e.push("dom_digest_sha256 must be 64 hex");
+  if (!str(p.created)) e.push("created must be an ISO string");
+  const st = Array.isArray(p.steps) && p.steps.length >= 1 && p.steps.length <= MAX_STEPS ? p.steps : (e.push("steps must be 1.." + MAX_STEPS), []);
+  st.forEach((s, i) => {
+    if (!s || typeof s !== "object" || !VERBS[s.verb]) { e.push(`step ${i}: bad verb`); return; }
+    const extra = Object.keys(s).filter(k => !["verb","target","text"].includes(k)); if (extra.length) e.push(`step ${i}: unknown keys ${extra}`);
+    if ((s.verb === "walkTo" || s.verb === "point") && !s.target) e.push(`step ${i}: ${s.verb} needs a target`);
+    if (s.target != null && (!str(s.target) || !s.target.trim() || s.target.length > 200)) e.push(`step ${i}: bad target`);
+    if (s.text != null) { const t = s.text, ks = t && typeof t === "object" ? Object.keys(t) : [];
+      if (!ks.length || ks.some(k => !LABEL[k] || !str(t[k]) || t[k].length > MAX_TEXT)) e.push(`step ${i}: text must be {es,en,pt}`); }
+  });
+  const r = p.receipt;
+  if (!r || typeof r !== "object") e.push("receipt missing");
+  else { if (r.authority !== AUTH) e.push("receipt.authority must be HUMAN://ROOT");
+         if (r.state !== "AWAITING_APPROVAL") e.push("receipt.state must be AWAITING_APPROVAL"); }
+  return e;
+}
+const samePage = u => { try { const a = new URL(u, location.href), n = x => x.replace(/index\.html?$/, "");
+  return a.origin === location.origin && n(a.pathname) === n(location.pathname); } catch(e){ return false; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -25,6 +77,26 @@ const CSS = `
 :host{position:fixed;inset:0;pointer-events:none!important;z-index:2147483000;overflow:hidden;contain:strict;
   font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
 *{pointer-events:none!important;box-sizing:border-box}
+.sheet,.sheet *{pointer-events:auto!important}
+.sheet{position:absolute;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);
+  width:min(440px,calc(100vw - 20px));max-height:min(62vh,520px);overflow:auto;background:var(--aw-bub-bg,#fffaf0);
+  color:var(--aw-bub-ink,#151515);border:1.5px solid var(--aw-bub-bd,#151515);border-radius:16px;padding:12px 14px;
+  box-shadow:4px 4px 0 var(--aw-bub-bd,#151515);z-index:2}
+.sheet[hidden]{display:none}
+.sheet h3{margin:0 0 4px;font:700 15px/1.3 system-ui,sans-serif}
+.sheet .pg{display:block;font:11px/1.35 ui-monospace,Menlo,monospace;opacity:.75;word-break:break-all}
+.sheet ol{margin:8px 0;padding-left:22px;font-size:13.5px;line-height:1.4}
+.sheet li{margin:3px 0}.sheet li code{font:11px ui-monospace,Menlo,monospace;opacity:.7}
+.sheet .wr{color:var(--aw-warn,#8a5a00);font:600 12px/1.35 ui-monospace,Menlo,monospace;margin:4px 0;word-break:break-all}
+.sheet .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sheet button{font:600 15px system-ui,sans-serif;min-height:48px;min-width:44px;border-radius:12px;cursor:pointer;
+  border:1.5px solid var(--aw-ring,#00687a);background:transparent;color:var(--aw-bub-ink,#151515);padding:0 14px}
+.sheet .ok{position:relative;overflow:hidden;flex:1 1 220px;touch-action:none;user-select:none;-webkit-user-select:none}
+.sheet .ok i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--aw-ring,#00687a);opacity:.28}
+.sheet .ok span{position:relative}
+.sheet .ok.done{background:var(--aw-ring,#00687a);color:var(--aw-bub-bg,#fffaf0)}
+.sheet button:focus-visible{outline:3px solid var(--aw-ring,#00687a);outline-offset:2px}
+.sheet .hn{display:block;font-size:11.5px;opacity:.75;margin-top:6px}
 .bot{position:absolute;left:0;top:0;will-change:transform;transition:opacity .18s}
 .bot.fade{opacity:0}
 .fig{position:absolute;left:0;top:0;transform-origin:0 0}
@@ -59,13 +131,17 @@ class AsimovWalker extends HTMLElement {
         <div class="s st" style="--aw-stack-o:.05"></div><div class="s st" style="--aw-stack-o:.08"></div><div class="s st" style="--aw-stack-o:.12"></div>
         <div class="s main"></div></div></div>
       <div class="bub" part="bubble"><span class="t"></span><span class="rc"></span><span class="lb"></span></div>
-      <div class="sr" role="status" aria-live="polite"></div>`;
+      <div class="sr" role="status" aria-live="polite"></div>
+      <div class="sheet" part="sheet" role="dialog" aria-modal="false" aria-labelledby="aw-sh-t" aria-describedby="aw-sh-h" hidden>
+        <h3 id="aw-sh-t"></h3><span class="pg"></span><div class="wr" hidden></div><ol></ol>
+        <div class="row"><button class="ok" type="button" aria-describedby="aw-sh-h"><i></i><span></span></button><button class="no" type="button"></button></div>
+        <span class="hn" id="aw-sh-h"></span></div>`;
     this.style.setProperty("--atlas", `url(${ATLAS})`);
     this.$ = s => r.querySelector(s);
     this.bot = this.$(".bot"); this.fig = this.$(".fig"); this.layers = [...r.querySelectorAll(".s")];
     this.ring = this.$(".ring"); this.bub = this.$(".bub"); this.sr = this.$(".sr");
     this.x = 0; this.y = 0; this.face = 1; this.frame = "idle0";
-    this.lang = "es"; this.voice = false; this.speed = 120; this.receipts = [];
+    this.lang = "es"; this.voice = false; this.speed = 120; this._rc = []; this._plan = null;
     this.token = 0; this.target = null; this.busy = false; this.idleT = null;
     this._sy = 0; this._sx = 0;
   }
@@ -206,22 +282,23 @@ class AsimovWalker extends HTMLElement {
     this.show(v, dir);
     return v;
   }
-  async wave(){ const tk = ++this.token; this.busy = true;
+  async wave(opt = {}){ const tk = opt._tk || (++this.token); this.busy = true;
     if (this.reduced) { this.show("wave1"); await sleep(1000); }
     else await this._play(["wave0","wave1","wave2","wave1","wave0","wave1","wave2","wave3"], 170, tk, 1);
     if (this._alive(tk)) { this.busy = false; this.show("idle0"); this._idle(); } }
-  async nod(){ const tk = ++this.token; this.busy = true;
+  async nod(opt = {}){ const tk = opt._tk || (++this.token); this.busy = true;
     if (this.reduced) { this.show("nod0"); await sleep(600); }
     else await this._play(["nod0","nod1","nod0","nod1","idle0"], 230, tk);
     if (this._alive(tk)) { this.busy = false; this.show("idle0"); this._idle(); } }
 
   async receipt(target, text){
     const rec = {target: target ? this._tid(target) : "page", text: String(text||""), time: new Date().toISOString()};
+    if (this._plan) rec.plan = this._plan;
     let hex = "";
     try { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(rec)));
       hex = [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); }
     catch(e){ hex = "sin-crypto"; }
-    rec.sha256 = hex; this.receipts.push(rec);
+    rec.sha256 = hex; this._rc.push(rec);
     this.dispatchEvent(new CustomEvent("asimov-receipt", {detail: rec, bubbles: true, composed: true}));
     return rec;
   }
@@ -255,6 +332,92 @@ class AsimovWalker extends HTMLElement {
     const r = el.getBoundingClientRect(), p = 5;
     Object.assign(this.ring.style, {left: (r.left - p) + "px", top: (r.top - p) + "px", width: (r.width + 2*p) + "px", height: (r.height + 2*p) + "px"});
     this.ring.classList.add("on");
+  }
+  /* ---------- Hermes bridge: play(plan) · ae.walk/0.1 · runs only after a human hold ---------- */
+  receipts(){ return this._rc.slice(); }
+  async _decide(plan, decision){
+    const last = [...this._rc].reverse().find(r => r.kind === "decision");
+    const rec = {kind: "decision", decision, plan: plan.receipt.sha256, prev: last ? last.sha256 : plan.receipt.sha256,
+                 authority: AUTH, state: decision, time: new Date().toISOString()};
+    rec.sha256 = await sha256hex(canon(rec));     // sha-256 of the plan receipt + the human's decision
+    this._rc.push(rec);
+    this.dispatchEvent(new CustomEvent("asimov-receipt", {detail: rec, bubbles: true, composed: true}));
+    this.dispatchEvent(new CustomEvent("asimov-decision", {detail: rec, bubbles: true, composed: true}));
+    return rec;
+  }
+  _sheetAsk(plan, lang, errors, warn){         // resolves "APPROVED" | "REFUSED" | "CLOSED"
+    const T = SHEET[lang] || SHEET.es, sh = this.$(".sheet"), ok = this.$(".sheet .ok"), no = this.$(".sheet .no");
+    const bar = ok.querySelector("i"), list = this.$(".sheet ol"), wr = this.$(".sheet .wr");
+    const prevFocus = document.activeElement;
+    this.$("#aw-sh-t").textContent = errors ? T.bad : T.title(plan.steps.length);
+    this.$(".sheet .pg").textContent = errors ? "" : `${plan.page.title || plan.page.url || ""} · ${T.rc} ⛓ ${plan.receipt.sha256.slice(0, 16)}…`;
+    wr.hidden = !(errors || warn); wr.textContent = errors ? errors.slice(0, 6).join(" · ") : warn ? `${T.other} ${plan.page.url}` : "";
+    list.textContent = "";
+    if (!errors) plan.steps.forEach(st => { const li = document.createElement("li"), tx = st.text ? (st.text[lang] || st.text.es || Object.values(st.text)[0]) : "";
+      li.textContent = `${VERBS[st.verb]} ${st.verb}${tx ? " · " + tx : ""} `;
+      if (st.target) { const c = document.createElement("code"); c.textContent = st.target; li.append(c); }
+      list.append(li); });
+    ok.hidden = !!errors; ok.classList.remove("done"); bar.style.width = "0"; ok.querySelector("span").textContent = T.hold;
+    no.textContent = errors ? T.close : T.no; this.$("#aw-sh-h").textContent = errors ? "" : T.hint;
+    sh.hidden = false;
+    return new Promise(res => {
+      let t0 = 0, raf = 0, held = false, fin = false;
+      const end = v => { if (fin) return; fin = true; cancelAnimationFrame(raf);
+        ok.removeEventListener("pointerdown", down); ["pointerup","pointerleave","pointercancel"].forEach(ev => ok.removeEventListener(ev, up));
+        ok.removeEventListener("keydown", kd); ok.removeEventListener("keyup", up); no.removeEventListener("click", ref); sh.removeEventListener("keydown", esc);
+        setTimeout(() => { sh.hidden = true; try { prevFocus && prevFocus.focus && prevFocus.focus(); } catch(e){} }, v === "APPROVED" ? 350 : 0);
+        res(v); };
+      const tick = now => { const k = Math.min(1, (now - t0) / HOLD_MS);
+        bar.style.width = (this.reduced ? Math.floor(k * 4) / 4 : k) * 100 + "%";
+        if (k >= 1) { ok.classList.add("done"); ok.querySelector("span").textContent = T.ok; end("APPROVED"); }
+        else raf = requestAnimationFrame(tick); };
+      const down = e => { if (fin || held) return; if (e.button > 0) return; e.preventDefault(); held = true; t0 = performance.now();
+        try { e.pointerId != null && ok.setPointerCapture(e.pointerId); } catch(_){}
+        raf = requestAnimationFrame(tick); };
+      const up = () => { if (fin) return; held = false; cancelAnimationFrame(raf); bar.style.width = "0"; };
+      const kd = e => { if ((e.key === " " || e.key === "Enter") && !e.repeat) down(e); else if (e.key === " " || e.key === "Enter") e.preventDefault(); };
+      const ref = () => end(errors ? "CLOSED" : "REFUSED");
+      const esc = e => { if (e.key === "Escape") { e.preventDefault(); ref(); } };
+      ok.addEventListener("pointerdown", down); ["pointerup","pointerleave","pointercancel"].forEach(ev => ok.addEventListener(ev, up));
+      ok.addEventListener("keydown", kd); ok.addEventListener("keyup", up); no.addEventListener("click", ref); sh.addEventListener("keydown", esc);
+      setTimeout(() => { try { (errors ? no : ok).focus({preventScroll: true}); } catch(e){} }, 30);
+    });
+  }
+  async play(plan, opt = {}){
+    if (typeof plan === "string") { try { plan = JSON.parse(plan); } catch(e){ plan = null; } }
+    const lang = (opt.lang || this.lang || "es").slice(0, 2);
+    let errors = planErrors(plan);
+    if (!errors.length) {
+      if (!(window.crypto && crypto.subtle)) errors = ["sin crypto.subtle: no puedo comprobar el recibo (usa https)"];
+      else if (await sha256hex(canon(planBody(plan))) !== plan.receipt.sha256) errors = ["receipt.sha256 no coincide con el plan canónico (¿editado? vuelve a sellarlo con walk_plan action=seal)"];
+    }
+    this.stop(); this.hush();
+    if (errors.length) { await this._sheetAsk(plan, lang, errors); return {decision: "INVALID", errors}; }
+    const decision = await this._sheetAsk(plan, lang, null, plan.page.url && !samePage(plan.page.url));
+    const receipt = await this._decide(plan, decision);
+    if (decision !== "APPROVED") { this.nod(); return {decision, receipt}; }
+    // approved by a human hold: run the steps (screen only — walk, point, speak; never click or type)
+    const tk = ++this.token, skipped = []; this._plan = plan.receipt.sha256;
+    const txt = st => st.text ? (st.text[lang] || st.text.es || Object.values(st.text)[0]) : "";
+    const talk = async (t, el) => { if (!t) return; if (el) { this.target = el; this._ringUpdate(); }
+      await this.say(t, lang); await sleep(Math.max(2400, t.length * 55)); };
+    try {
+      for (const [i, st] of plan.steps.entries()) {
+        if (!this._alive(tk)) break;
+        const el = st.target ? this._el(st.target) : null;
+        if (st.target && !el) { skipped.push(i); continue; }
+        this.hush();
+        if (st.verb === "walkTo") { if (!await this.walkTo(el, {_tk: tk})) break; if (txt(st)) { this.busy = true; await this.point(el, {_tk: tk}); await talk(txt(st), el); } }
+        else if (st.verb === "point") { this.busy = true; await this.point(el, {_tk: tk}); await talk(txt(st), el); }
+        else if (st.verb === "say") { if (!el) this.unring(); await talk(txt(st), el); }
+        else if (st.verb === "wave") { await this.wave({_tk: tk}); await talk(txt(st), el); }
+        else if (st.verb === "nod") { await this.nod({_tk: tk}); await talk(txt(st), el); }
+        if (opt.onStep) try { opt.onStep(st, i); } catch(e){}
+      }
+    } finally { this._plan = null; }
+    const done = this._alive(tk);
+    if (done) { this.busy = false; this.show("idle0"); this._idle(); }
+    return {decision, receipt, done, skipped};
   }
   async tour(steps = [], opt = {}){
     const tk = ++this.token;
