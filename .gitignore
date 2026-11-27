@@ -1,0 +1,10 @@
+render/m/
+render/lib/
+render/frames/
+render/atlas.png
+render/atlas.webp
+__pycache__/
+*.stl
+*.STL
+test/
+node_modules/
