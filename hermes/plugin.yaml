@@ -1,0 +1,6 @@
+name: hermes-asimov-walker
+version: 0.1.0
+description: "walk_plan · the bridge between Hermes and the on-page Asimov walker. Builds a short ae.walk/0.1 tour from a read-only DOM digest, sealed with a HUMAN://ROOT sha-256 receipt; the page runs it only after a human holds to approve. No clicks, no typing, no network writes, no model calls."
+author: "Yael Méndez (@yaelmendez), L:// Instituto Luterano · #OSW, Hermes Agent"
+provides_tools:
+  - walk_plan
