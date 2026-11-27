@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lutheraninstitute.github.io/asimov-walker/schema/ae.walk-0.1.schema.json",
+  "title": "ae.walk/0.1 · Asimov walk plan",
+  "description": "A guided tour proposed by an agent (Hermes walk_plan) for the on-page <asimov-walker>. It only runs after a human holds to approve. Verbs are screen-only: walk, point, wave, nod, say. No click, no type, no submit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "page", "dom_digest_sha256", "steps", "created", "receipt"],
+  "properties": {
+    "schema": {"const": "ae.walk/0.1"},
+    "page": {
+      "type": "object",
+      "required": ["url", "title"],
+      "properties": {"url": {"type": "string"}, "title": {"type": "string"}}
+    },
+    "dom_digest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$",
+      "description": "sha-256 of the viewport_dom digest the plan was built from: sha256(json.dumps(dom, sort_keys=True, ensure_ascii=False))"},
+    "goal": {"type": "string", "maxLength": 200},
+    "steps": {
+      "type": "array", "minItems": 1, "maxItems": 16,
+      "description": "walk_plan emits at most 8; a hand-edited plan may carry up to 16.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["verb"],
+        "properties": {
+          "verb": {"enum": ["walkTo", "point", "wave", "nod", "say"]},
+          "target": {"type": "string", "minLength": 1, "maxLength": 200,
+            "description": "CSS selector taken from the digest: #id, [data-slot=\"…\"] or a[href=\"…\"]"},
+          "text": {
+            "type": "object", "minProperties": 1, "additionalProperties": false,
+            "properties": {
+              "es": {"type": "string", "maxLength": 280},
+              "en": {"type": "string", "maxLength": 280},
+              "pt": {"type": "string", "maxLength": 280}
+            }
+          }
+        },
+        "allOf": [
+          {"if": {"properties": {"verb": {"enum": ["walkTo", "point"]}}}, "then": {"required": ["target"]}}
+        ]
+      }
+    },
+    "created": {"type": "string", "description": "ISO-8601 UTC, e.g. 2026-11-27T20:00:00Z"},
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "prev", "authority", "state"],
+      "properties": {
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$",
+          "description": "sha-256 of canon({schema, page, dom_digest_sha256, steps, created, goal?, prev, authority})"},
+        "prev": {"type": "string", "description": "head of the local HUMAN://ROOT chain before this plan, or GENESIS"},
+        "authority": {"const": "HUMAN://ROOT"},
+        "state": {"const": "AWAITING_APPROVAL"}
+      }
+    }
+  }
+}
