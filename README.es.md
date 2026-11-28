@@ -35,6 +35,12 @@ Atributos: `lang="es|en|pt"`, `start="right|left"`, `scale="0.8"`, `lane="auto|a
 | `manifests()` | los documentos `ae.io/v1alpha1` Approval y Receipt escritos en esta página |
 | `receipts()` | copia de todos los recibos: pasos (`{target, text, time, sha256, plan?}`) y decisiones (`APPROVED`/`REFUSED`) |
 
+## Voz (opcional)
+
+`walker.speaker = (texto, lang, walker) => Promise` reemplaza la voz Web Speech integrada: `say()` la llama, y `tour()` / `play()` esperan la promesa antes del siguiente paso (máximo 30 s). `walker.speaking(on, nivel, redondez)` muestra una boca pequeña en la burbuja (`::part(mouth)`) y pone el atributo `[speaking]` en el host; `stop()` llama a `speaker.stop()` si existe. Sin speaker no cambia nada.
+
+El LAB æ la conecta a [tiny-voca](https://huggingface.co/n4ze3m/tiny-voca) en el dispositivo (solo inglés) con `AE_VOICE.bindWalker(walker)` de [ae-voice.js](https://lutheraninstitute.github.io/aeee-lab/lab/shared/ae-voice.js); las líneas en español y portugués usan, con etiqueta, la voz del navegador. Voz: tiny-voca de n4ze3m (Apache-2.0) · dizione · empaquetado por MYaelMendez/tiny-voca.
+
 ## En el teléfono: carril de piso
 
 En pantallas de hasta 760 px (o cuando no cabe junto al elemento), Asimov camina por un **carril de piso** abajo de la pantalla: se pone debajo del elemento y señala hacia arriba. El globo va arriba del carril y nunca tapa el elemento. La página reserva un `padding-bottom` del alto del carril (más `safe-area-inset-bottom`) para que ningún contenido quede escondido debajo. `lane="always"` lo fuerza, `lane="off"` lo apaga y `reserve="off"` no toca el `padding-bottom`. Colores: `--aw-lane-bg`, `--aw-lane-line`. En escritorio, con espacio al lado, no cambia nada.

@@ -5,6 +5,8 @@
  * API: walkTo(target) point(target) wave() nod() say(text,lang) tour(steps) stop() describe(el)
  *      play(plan) receipts() manifests() · plan = ae.walk/0.1 or an ae.io/v1alpha1 bundle (Robot+Gateway+Plan);
  *      runs only after a human hold; a bundle run also writes ae.io Approval + chained Receipt documents
+ * Voice: walker.speaker = fn(text, lang, walker) → Promise (optional TTS hook, e.g. AE_VOICE.bindWalker); speaking(on, level, round)
+ *        shows a mouth in the bubble and sets [speaking] on the host; steps wait for the line to finish.
  * Attrs: lang start scale · lane="auto|always|off" (floor lane on phones ≤760px or when no side gutter fits)
  *        reserve="off" (don't add body padding-bottom for the lane)
  * window.ASIMOV_WALKER = primer <asimov-walker> en la página. Sin dependencias.
@@ -162,6 +164,8 @@ const CSS = `
   transition:opacity .18s,transform .18s;box-shadow:3px 3px 0 var(--aw-bub-bd,#151515)}
 .bub.on{opacity:1;transform:none}
 .bub .t{display:block;font-size:15px}
+.bub .vz{display:none;float:left;width:26px;height:20px;margin:1px 8px 0 0;align-items:center;justify-content:center}
+.bub.talk .vz{display:flex}.bub .vz b{display:block;width:calc(16px - var(--aw-round,0) * 7px);height:calc(3px + var(--aw-level,0) * 13px);border:2px solid var(--aw-ring,#00f3ff);border-radius:9px;background:var(--aw-mouth,rgba(0,0,0,.75));transition:height .06s,width .06s}
 .bub .rc{display:block;margin-top:5px;font:10.5px/1.3 ui-monospace,Menlo,monospace;opacity:.72;word-break:break-all}
 .bub .lb{display:block;margin-top:3px;font:600 10.5px ui-monospace,Menlo,monospace;color:var(--aw-warn,#8a5a00)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -183,7 +187,7 @@ class AsimovWalker extends HTMLElement {
       <div class="bot" part="bot"><div class="floor"></div><div class="fig">
         <div class="s st" style="--aw-stack-o:.05"></div><div class="s st" style="--aw-stack-o:.08"></div><div class="s st" style="--aw-stack-o:.12"></div>
         <div class="s main"></div></div></div>
-      <div class="bub" part="bubble"><span class="t"></span><span class="rc"></span><span class="lb"></span></div>
+      <div class="bub" part="bubble"><span class="vz" part="mouth" aria-hidden="true"><b></b></span><span class="t"></span><span class="rc"></span><span class="lb"></span></div>
       <div class="sr" role="status" aria-live="polite"></div>
       <div class="sheet" part="sheet" role="dialog" aria-modal="false" aria-labelledby="aw-sh-t" aria-describedby="aw-sh-h" hidden>
         <h3 id="aw-sh-t"></h3><span class="pg"></span><div class="wr" hidden></div><ol></ol>
@@ -194,7 +198,7 @@ class AsimovWalker extends HTMLElement {
     this.bot = this.$(".bot"); this.fig = this.$(".fig"); this.layers = [...r.querySelectorAll(".s")];
     this.ring = this.$(".ring"); this.bub = this.$(".bub"); this.sr = this.$(".sr");
     this.x = 0; this.y = 0; this.face = 1; this.frame = "idle0";
-    this.lang = "es"; this.voice = false; this.speed = 120; this._rc = []; this._docs = []; this._plan = null;
+    this.lang = "es"; this.voice = false; this.speaker = null; this._speech = null; this.speed = 120; this._rc = []; this._docs = []; this._plan = null;
     this.token = 0; this.target = null; this.busy = false; this.idleT = null;
     this._sy = 0; this._sx = 0; this.inLane = false; this._pad = null;
   }
@@ -273,7 +277,11 @@ class AsimovWalker extends HTMLElement {
   _tid(el){ if (!el) return "page"; if (el.id) return "#" + el.id;
     const t = el.tagName.toLowerCase(), c = (el.className && typeof el.className === "string") ? "." + el.className.trim().split(/\s+/)[0] : "";
     return t + c + "[" + this.describe(el).slice(0, 24) + "]"; }
-  stop(){ this.token++; this.walking = false; this.busy = false; if (this.voice && window.speechSynthesis) speechSynthesis.cancel(); }
+  stop(){ this.token++; this.walking = false; this.busy = false; if (this.voice && window.speechSynthesis) speechSynthesis.cancel();
+    if (this.speaker && this.speaker.stop) try { this.speaker.stop(); } catch(e){} this._speech = null; this.speaking(false); }
+  speaking(on, level = 0, round = 0){ if (!this.bub) return; this.bub.classList.toggle("talk", !!on); this.toggleAttribute("speaking", !!on);
+    this.bub.style.setProperty("--aw-level", on ? Math.max(0, Math.min(1, +level || 0)).toFixed(3) : "0"); this.bub.style.setProperty("--aw-round", on ? String(+round || 0) : "0"); }
+  _hear(ms){ const s = this._speech; this._speech = null; return Promise.all([sleep(ms), s ? Promise.race([s, sleep(30000)]) : null]); }
   _alive(tk){ return tk === this.token; }
   async _play(frames, ms, tk, dir){ for (const n of frames){ if (!this._alive(tk)) return false; this.show(n, dir); await sleep(ms); } return this._alive(tk); }
   _idle(){
@@ -445,7 +453,9 @@ class AsimovWalker extends HTMLElement {
     this.$(".lb").textContent = LABEL[lang];
     this.sr.textContent = t;
     this.bub.classList.add("on"); this._bubPlace();
-    if (this.voice && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+    this._speech = null;
+    if (typeof this.speaker === "function") { try { const p = this.speaker(t, lang, this); this._speech = p ? Promise.resolve(p).catch(() => null) : null; } catch(e){ this._speech = null; } }
+    else if (this.voice && window.speechSynthesis && window.SpeechSynthesisUtterance) {
       try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = VOICE[lang]; u.rate = 1; speechSynthesis.speak(u); } catch(e){}
     }
     return rec;
@@ -563,7 +573,7 @@ class AsimovWalker extends HTMLElement {
     const timer = bx ? setTimeout(() => { if (this._alive(tk)) { timedOut = true; this.stop(); } }, bx.plan.spec.budget.timeoutSeconds * 1000) : 0;
     const txt = st => st.text ? (st.text[lang] || st.text.es || Object.values(st.text)[0]) : "";
     const talk = async (t, el) => { if (!t) return; if (el) { this.target = el; this._ringUpdate(); }
-      await this.say(t, lang); await sleep(Math.max(2400, t.length * 55)); };
+      await this.say(t, lang); await this._hear(Math.max(2400, t.length * 55)); };
     try {
       for (const [i, st] of plan.steps.entries()) {
         if (!this._alive(tk)) break;
@@ -602,7 +612,7 @@ class AsimovWalker extends HTMLElement {
       await this.point(el, {_tk: tk});
       const t = s.text || this.describe(el);
       await this.say(t, s.lang || opt.lang);
-      await sleep(Math.max(2600, t.length * 58));
+      await this._hear(Math.max(2600, t.length * 58));
       if (!this._alive(tk)) return false;
       if (opt.onStep) try { opt.onStep(s); } catch(e){}
     }

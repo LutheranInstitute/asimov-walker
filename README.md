@@ -47,6 +47,12 @@ Attributes:
 | `manifests()` | the `ae.io/v1alpha1` Approval and Receipt documents written on this page |
 | `receipts()` | a copy of every receipt: steps (`{target, text, time, sha256, plan?}`) and decisions (`APPROVED` / `REFUSED`) |
 
+## Voice hook (optional)
+
+`walker.speaker = (text, lang, walker) => Promise` replaces the built-in Web Speech line: `say()` calls it, and `tour()` / `play()` wait for the promise before the next step (capped at 30 s). `walker.speaking(on, level, round)` shows a small mouth in the bubble (`::part(mouth)`) and sets the `[speaking]` attribute on the host; `stop()` calls `speaker.stop()` if it exists. Without a speaker nothing changes.
+
+The æ LAB wires it to on-device [tiny-voca](https://huggingface.co/n4ze3m/tiny-voca) (English only) with `AE_VOICE.bindWalker(walker)` from [ae-voice.js](https://lutheraninstitute.github.io/aeee-lab/lab/shared/ae-voice.js); Spanish and Portuguese lines fall back, labelled, to the browser voice. Voice: tiny-voca by n4ze3m (Apache-2.0) · dizione · packaged by MYaelMendez/tiny-voca.
+
 ## On phones: the floor lane
 
 On viewports up to 760 px wide (or when there is no side gutter wide enough next to the target), Asimov walks in a **floor lane**: a strip along the bottom of the screen. It stops under the target and points up at it. The speech bubble sits above the lane and never covers the target. The page reserves a `padding-bottom` equal to the lane height (plus `safe-area-inset-bottom`), so no content ends up hidden under it. `lane="always"` forces it, `lane="off"` turns it off, `reserve="off"` leaves your `padding-bottom` alone. Colours: `--aw-lane-bg`, `--aw-lane-line`. On desktop, where there is room beside the target, nothing changes.
