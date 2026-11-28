@@ -4,6 +4,8 @@
  * sin modificar · CERN-OHL-S-2.0 · github.com/menloresearch/asimov-1
  * API: walkTo(target) point(target) wave() nod() say(text,lang) tour(steps) stop() describe(el)
  *      play(plan) receipts()  · plan = ae.walk/0.1 from Hermes walk_plan; runs only after a human hold
+ * Attrs: lang start scale · lane="auto|always|off" (floor lane on phones ≤760px or when no side gutter fits)
+ *        reserve="off" (don't add body padding-bottom for the lane)
  * window.ASIMOV_WALKER = primer <asimov-walker> en la página. Sin dependencias.
  */
 (() => {
@@ -72,6 +74,7 @@ const samePage = u => { try { const a = new URL(u, location.href), n = x => x.re
   return a.origin === location.origin && n(a.pathname) === n(location.pathname); } catch(e){ return false; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const LANE_MAX_W = 760;                      // at or below this width Asimov walks in a floor lane under the content
 
 const CSS = `
 :host{position:fixed;inset:0;pointer-events:none!important;z-index:2147483000;overflow:hidden;contain:strict;
@@ -118,6 +121,11 @@ const CSS = `
 .bub .rc{display:block;margin-top:5px;font:10.5px/1.3 ui-monospace,Menlo,monospace;opacity:.72;word-break:break-all}
 .bub .lb{display:block;margin-top:3px;font:600 10.5px ui-monospace,Menlo,monospace;color:var(--aw-warn,#8a5a00)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.sa{position:absolute;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom,0px);visibility:hidden}
+.lane{position:absolute;left:0;right:0;bottom:0;height:calc(var(--lane-h,0px) + env(safe-area-inset-bottom,0px));display:none;
+  background:rgba(127,127,127,.12);background:var(--aw-lane-bg,color-mix(in srgb,var(--aw-bub-bg,#fffaf0) 90%,transparent));
+  border-top:1px dashed var(--aw-lane-line,rgba(127,127,127,.38))}
+.lane.on{display:block}
 @media (prefers-reduced-motion: reduce){.ring.on{animation:none}.bub{transition:none}}
 `;
 
@@ -126,6 +134,7 @@ class AsimovWalker extends HTMLElement {
     super();
     const r = this.attachShadow({mode:"open"});
     r.innerHTML = `<style>${CSS}</style>
+      <div class="sa"></div><div class="lane" part="lane"></div>
       <div class="ring" part="ring"></div>
       <div class="bot" part="bot"><div class="floor"></div><div class="fig">
         <div class="s st" style="--aw-stack-o:.05"></div><div class="s st" style="--aw-stack-o:.08"></div><div class="s st" style="--aw-stack-o:.12"></div>
@@ -143,27 +152,54 @@ class AsimovWalker extends HTMLElement {
     this.x = 0; this.y = 0; this.face = 1; this.frame = "idle0";
     this.lang = "es"; this.voice = false; this.speed = 120; this._rc = []; this._plan = null;
     this.token = 0; this.target = null; this.busy = false; this.idleT = null;
-    this._sy = 0; this._sx = 0;
+    this._sy = 0; this._sx = 0; this.inLane = false; this._pad = null;
   }
   connectedCallback(){
     this.lang = (this.getAttribute("lang") || document.documentElement.lang || "es").slice(0,2);
     if (!LABEL[this.lang]) this.lang = "es";
     this.sc = this._scale();
+    if (this._laneWanted()) this._enterLane();
     const start = this.getAttribute("start") || "right";
-    this.x = start === "left" ? 46 : innerWidth - 46; this.y = innerHeight - 14;
+    this.x = start === "left" ? 46 : innerWidth - 46; this.y = this.inLane ? this._laneY() : innerHeight - 14;
     this.face = start === "left" ? 1 : -1;
     this._sy = scrollY; this._sx = scrollX;
     this._onScroll = () => { const dy = this._sy - scrollY, dx = this._sx - scrollX; this._sy = scrollY; this._sx = scrollX;
-      if (this.walking) { this.x = this.wx - scrollX; this.y = this.wy - scrollY; this._place(); } else { this.y += dy; this.x += dx; this._place(); } this._ringUpdate(); this._bubPlace(); };
-    this._onResize = () => { this.sc = this._scale(); this.x = clamp(this.x, 30, innerWidth - 30); this.y = clamp(this.y, 40, innerHeight - 6); this._place(); this._ringUpdate(); this._bubPlace(); };
+      if (this.inLane) { this._place(); } else if (this.walking) { this.x = this.wx - scrollX; this.y = this.wy - scrollY; this._place(); } else { this.y += dy; this.x += dx; this._place(); } this._ringUpdate(); this._bubPlace(); };
+    this._onResize = () => {
+      if (this._laneWanted()) { this.inLane ? this._laneSync() : this._enterLane(); }
+      else { if (this.inLane) this._exitLane(); if (this._pad) this._unreserve(); }
+      this.sc = this._scale(); this.x = clamp(this.x, 30, innerWidth - 30);
+      this.y = this.inLane ? this._laneY() : clamp(this.y, 40, innerHeight - 6);
+      this.show(this.frame); this._ringUpdate(); this._bubPlace(); };
     addEventListener("scroll", this._onScroll, {passive:true});
     addEventListener("resize", this._onResize);
     this.show("idle0"); this._idle();
     if (!window.ASIMOV_WALKER) window.ASIMOV_WALKER = this;
   }
-  disconnectedCallback(){ removeEventListener("scroll", this._onScroll); removeEventListener("resize", this._onResize); this.stop(); }
+  disconnectedCallback(){ removeEventListener("scroll", this._onScroll); removeEventListener("resize", this._onResize); this.stop(); this._unreserve(); }
   _scale(){ const a = parseFloat(this.getAttribute("scale")); if (a > 0) return a;
+    if (this.inLane) return innerWidth < 520 ? 0.6 : 0.66;
     return innerWidth < 520 ? 0.68 : innerWidth < 1000 ? 0.76 : 0.85; }
+
+  /* ---------- floor lane: a bottom strip on phones (or when no side gutter fits) ---------- */
+  _laneMode(){ const m = (this.getAttribute("lane") || "auto").toLowerCase(); return m === "always" || m === "off" ? m : "auto"; }
+  _laneWanted(){ const m = this._laneMode(); return m === "always" || (m === "auto" && innerWidth <= LANE_MAX_W); }
+  _safeB(){ const s = this.$(".sa"); return s ? s.offsetHeight || 0 : 0; }
+  get laneHeight(){ return Math.round(174 * this.sc + 18); }        // strip height above the safe area
+  _laneReserve(){ return this.laneHeight + this._safeB(); }
+  _laneY(){ return innerHeight - this._safeB() - 8; }                 // feet line inside the lane
+  _laneSync(){ this.sc = this._scale(); this.style.setProperty("--lane-h", this.laneHeight + "px"); this._reserve(); }
+  _enterLane(){ if (this.inLane) return; this.inLane = true; this.$(".lane").classList.add("on"); this._laneSync(); }
+  _exitLane(){ if (!this.inLane) return; this.inLane = false; this.$(".lane").classList.remove("on"); this.sc = this._scale(); }
+  _reserve(){                                   // page keeps padding-bottom = lane height, so content never ends under it
+    if ((this.getAttribute("reserve") || "").toLowerCase() === "off" || !document.body) return;
+    const b = document.body;
+    if (!this._pad) this._pad = {inline: b.style.paddingBottom, base: getComputedStyle(b).paddingBottom || "0px"};
+    b.style.paddingBottom = `calc(${this._pad.base} + ${this.laneHeight}px + env(safe-area-inset-bottom, 0px))`;
+  }
+  _unreserve(){ if (!this._pad || !document.body) return; document.body.style.paddingBottom = this._pad.inline; this._pad = null; }
+  _noGutter(el){ const r = el.getBoundingClientRect(), hw = 40 * this._scale();
+    return !(r.right + 10 + 2*hw <= innerWidth) && !(r.left - 10 - 2*hw >= 0); }
   get reduced(){ return RM.matches; }
 
   /* ---------- drawing (pixel stacking: 3 offset dark layers + sprite) ---------- */
@@ -178,7 +214,7 @@ class AsimovWalker extends HTMLElement {
     this.fig.style.transform = `scale(${this.face*this.sc},${this.sc})`;
     this._place();
   }
-  _place(){ this.bot.style.transform = `translate(${Math.round(this.x)}px,${Math.round(this.y)}px)`; this._bubPlace(); }
+  _place(){ if (this.inLane && !this.walking) this.y = this._laneY(); this.bot.style.transform = `translate(${Math.round(this.x)}px,${Math.round(this.y)}px)`; this._bubPlace(); }
   get height(){ return 174 * this.sc; }
 
   /* ---------- helpers ---------- */
@@ -205,6 +241,18 @@ class AsimovWalker extends HTMLElement {
   }
   async _settleScroll(el){                               // returns the scrollY the page is heading to
     const r = el.getBoundingClientRect();
+    if (this.inLane) {                                   // target + its bubble must fit above the lane
+      const laneTop = innerHeight - this._laneReserve(), bh = Math.max(this.bub.offsetHeight || 0, 96), gap = 12;
+      const fits = r.top >= 10 && r.bottom <= laneTop - 10 && (laneTop - 10 - r.bottom >= bh + gap || r.top - 10 >= bh + gap);
+      if (fits) return scrollY;
+      const block = r.height + gap + bh, topWant = Math.max(10, laneTop - 10 - block);   // sit low, close to Asimov
+      const max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+      const want = clamp(Math.round(scrollY + r.top - topWant), 0, max);
+      if (Math.abs(want - scrollY) < 2) return scrollY;
+      scrollTo({top: want, behavior: this.reduced ? "auto" : "smooth"});
+      await sleep(this.reduced ? 30 : 160);
+      return want;
+    }
     const room = this.height + 24;                       // keep the robot's head on screen too
     if (r.top >= room && r.bottom <= innerHeight - 16) return scrollY;
     const max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
@@ -219,6 +267,8 @@ class AsimovWalker extends HTMLElement {
   async walkTo(target, opt = {}){
     const el = this._el(target); if (!el) return false;
     const tk = opt._tk || (++this.token); this.busy = true;
+    if (this._laneWanted() || (this._laneMode() === "auto" && this._noGutter(el))) return this._laneWalk(el, tk, opt);
+    if (this.inLane) { this._exitLane(); this.show(this.frame); }
     // work in document coordinates so a scroll during the walk can't throw it off
     const sx0 = scrollX, sy0 = scrollY;
     let rx = this.x + sx0, ry = this.y + sy0;
@@ -267,6 +317,46 @@ class AsimovWalker extends HTMLElement {
       for (let i = 0; i < 30 && Math.abs(scrollY - sy) > 2; i++) { toView(); await sleep(40); }
       const ok = await this._play(["turn0","turn1"], 90, tk, side);
       toView(); this.walking = false; if (!ok) return false;
+    }
+    this._sx = scrollX; this._sy = scrollY;
+    this.show("idle0", side); this.busy = false; this._idle();
+    return true;
+  }
+  async _laneWalk(el, tk, opt){                 // walk along the floor lane to just under the target, then face it
+    const wasLane = this.inLane; this._enterLane(); if (!wasLane) this.show(this.frame);
+    const sy = await this._settleScroll(el); if (!this._alive(tk)) return false;
+    for (let i = 0; i < 40 && Math.abs(scrollY - sy) > 2; i++) { await sleep(30); if (!this._alive(tk)) return false; }
+    const r = el.getBoundingClientRect(), hw = 40 * this.sc, h = this.height, cx = r.left + r.width/2;
+    const off = Math.min(r.width / 4, 56);
+    const x = clamp(cx + (this.x < cx ? -off : off), hw + 4, innerWidth - hw - 4), y = this._laneY();
+    const side = cx >= x ? 1 : -1;
+    this.target = el; this._ringUpdate();
+    let sx = this.x, sy0 = this.y;
+    if (sx < -40 || sx > innerWidth + 40 || sy0 < 0 || sy0 - h > innerHeight) { sx = x < innerWidth/2 ? -hw : innerWidth + hw; sy0 = y; }
+    if (this.reduced || opt.teleport) {
+      this.bot.classList.add("fade"); await sleep(180);
+      this.x = x; this.y = y; this.show("idle0", side); this.bot.classList.remove("fade"); await sleep(180);
+      this._sx = scrollX; this._sy = scrollY; this.busy = false; return this._alive(tk);
+    }
+    const dx = x - sx, dy = y - sy0, dist = Math.hypot(dx, dy), dir = dx >= 0 ? 1 : -1;
+    this.x = sx; this.y = sy0;
+    if (dist > 6) {
+      this.walking = true;
+      if (!await this._play(["turn1","turn0"], 90, tk, dir)) { this.walking = false; return false; }
+      const sp = Math.max(this.speed, dist / 3.2), t0 = performance.now(), T = dist / sp * 1000, stride = 110 * this.sc;
+      await new Promise(res => {
+        const loop = now => {
+          if (!this._alive(tk)) return res();
+          const k = Math.min(1, (now - t0) / T);
+          this.x = sx + dx * k; this.y = sy0 + dy * k; this._place(); this._ringUpdate();
+          this.show(WALK[Math.floor(k * dist / stride * 10) % 10], dir);
+          if (k < 1) requestAnimationFrame(loop); else res();
+        };
+        requestAnimationFrame(loop);
+      });
+      if (!this._alive(tk)) { this.walking = false; return false; }
+      const ok = await this._play(["turn0","turn1"], 90, tk, side);
+      this.walking = false; if (!ok) return false;
     }
     this._sx = scrollX; this._sy = scrollY;
     this.show("idle0", side); this.busy = false; this._idle();
@@ -321,6 +411,17 @@ class AsimovWalker extends HTMLElement {
   _bubPlace(){
     if (!this.bub.classList.contains("on")) return;
     const bw = this.bub.offsetWidth, bh = this.bub.offsetHeight;
+    if (this.inLane) {                         // above the lane, never over the target
+      const laneTop = innerHeight - this._laneReserve(), hi = Math.max(8, laneTop - bh - 6);
+      const el = this.target && this.target.isConnected ? this.target : null;
+      let top = hi;
+      if (el) { const r = el.getBoundingClientRect();
+        if (r.bottom + 10 + bh <= laneTop - 6) top = Math.max(8, r.bottom + 10);
+        else if (r.top - 10 - bh >= 8) top = r.top - 10 - bh; }
+      this.bub.style.left = clamp(this.x - bw/2, 8, Math.max(8, innerWidth - bw - 8)) + "px";
+      this.bub.style.top = clamp(top, 8, hi) + "px";
+      return;
+    }
     let left = clamp(this.x - bw/2, 8, innerWidth - bw - 8);
     let top = this.y - this.height - bh - 10;
     if (top < 8) top = clamp(this.y + 8, 8, innerHeight - bh - 8);

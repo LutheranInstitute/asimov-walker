@@ -19,7 +19,7 @@ body{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gr
 .mono,code{font-family:ui-monospace,Menlo,Consolas,monospace}
 a{color:var(--c)}
 button{font:inherit;color:var(--ink);cursor:pointer}
-.stage{width:min(100vw,480px);margin:0 auto;padding:max(10px,env(safe-area-inset-top)) 14px calc(140px + env(safe-area-inset-bottom))}
+.stage{width:min(100vw,480px);margin:0 auto;padding:max(10px,env(safe-area-inset-top)) 14px 24px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .top b{font-size:14px;letter-spacing:.02em}.top small{display:block;color:var(--dim);font:12px ui-monospace,Menlo,monospace}
 .pills{display:flex;gap:4px;flex-wrap:wrap}
@@ -54,7 +54,7 @@ footer{margin-top:22px;text-align:center;font-size:12px;color:var(--dim);line-he
 footer .p{font-size:15px;color:var(--ink);font-weight:600}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (min-width:760px){
- .stage{width:min(100vw,1040px);padding-left:28px;padding-right:28px}
+ .stage{width:min(100vw,1040px);padding-left:28px;padding-right:28px;padding-bottom:calc(140px + env(safe-area-inset-bottom))}
  .cols{flex-direction:row;align-items:flex-start;gap:28px}
  .cols>section{flex:1}
  .cols>section:first-child{padding-right:110px}
