@@ -3,7 +3,8 @@
  * Sprites renderizados (three.js + urdf-loader) del modelo Asimov 1 25-DOF © Menlo Research,
  * sin modificar · CERN-OHL-S-2.0 · github.com/menloresearch/asimov-1
  * API: walkTo(target) point(target) wave() nod() say(text,lang) tour(steps) stop() describe(el)
- *      play(plan) receipts()  · plan = ae.walk/0.1 from Hermes walk_plan; runs only after a human hold
+ *      play(plan) receipts() manifests() · plan = ae.walk/0.1 or an ae.io/v1alpha1 bundle (Robot+Gateway+Plan);
+ *      runs only after a human hold; a bundle run also writes ae.io Approval + chained Receipt documents
  * Attrs: lang start scale · lane="auto|always|off" (floor lane on phones ≤760px or when no side gutter fits)
  *        reserve="off" (don't add body padding-bottom for the lane)
  * window.ASIMOV_WALKER = primer <asimov-walker> en la página. Sin dependencias.
@@ -69,6 +70,49 @@ function planErrors(p){                      // same rules as hermes/walk_plan.p
   else { if (r.authority !== AUTH) e.push("receipt.authority must be HUMAN://ROOT");
          if (r.state !== "AWAITING_APPROVAL") e.push("receipt.state must be AWAITING_APPROVAL"); }
   return e;
+}
+// ae.io/v1alpha1 bundle (docs/AE_MANIFESTS.md) · same rules as hermes/ae_manifest.py, screen only
+const API = "ae.io/v1alpha1", VURI = "robot://asimov/", H64 = /^[0-9a-f]{64}$/, SEAL_ALG = "sha256/canon-json";
+const docsOf = x => Array.isArray(x) ? x.flatMap(docsOf) : (x && x.kind === "List" && Array.isArray(x.items)) ? x.items.flatMap(docsOf) : [x];
+const isBundle = x => Array.isArray(x) ? x.length > 0 && x.every(d => d && d.apiVersion === API) : !!x && x.apiVersion === API;
+const sealBody = d => { const b = {}; for (const k in d) if (k !== "seal") b[k] = d[k];
+  if (d.seal && typeof d.seal === "object") { const t = {}; for (const k in d.seal) if (k !== "sha256") t[k] = d.seal[k]; b.seal = t; } return b; };
+async function sealDoc(d, extra = {}){ d.seal = {algorithm: SEAL_ALG, authority: AUTH, ...extra}; d.seal.sha256 = await sha256hex(canon(sealBody(d))); return d; }
+async function bundleCheck(docs){            // → {errors, refusals, walk, plan, robot, gateway}
+  const e = [], r = [], by = {}, isInt = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+  for (const d of docs) {
+    if (!d || typeof d !== "object" || d.apiVersion !== API || !d.spec || typeof d.spec !== "object") { e.push("document is not " + API); continue; }
+    const n = (d.metadata || {}).name;
+    if (typeof n !== "string" || !/^[a-z0-9]([a-z0-9.-]{0,61}[a-z0-9])?$/.test(n)) e.push(d.kind + ": bad metadata.name");
+    by[d.kind + "/" + n] = d;
+  }
+  const plans = docs.filter(d => d && d.kind === "Plan");
+  if (plans.length !== 1) return {errors: [...e, "bundle needs exactly one Plan"], refusals: r};
+  const p = plans[0], s = p.spec, rb = by["Robot/" + s.robotRef], gw = by["Gateway/" + s.gatewayRef], w = s.walk, b = s.budget || {}, t = s.target || {};
+  if (!rb) e.push("Plan.robotRef has no Robot"); if (!gw) e.push("Plan.gatewayRef has no Gateway");
+  if (rb) { const rs = rb.spec, root = rs.root || {};
+    if (!["asimov-walker-sprite","asimov-pet-atlas","sim","physical"].includes((rs.body || {}).kind)) e.push("Robot.spec.body.kind");
+    if (rs.mode === "physical" && root.deadman !== true) e.push("Robot: mode physical requires spec.root.deadman true");
+    if ((root.authority || AUTH) !== AUTH) e.push("Robot.spec.root.authority must be HUMAN://ROOT");
+    if (!Array.isArray(rs.verbs) || !rs.verbs.length) e.push("Robot.spec.verbs");
+    if (rs.mode !== "screen") r.push(`REFUSED: Robot mode ${rs.mode} · asimov-walker is screen only`); }
+  if (gw) { const g = gw.spec.egress;
+    if (!g || (g.default || "deny") !== "deny") e.push("Gateway.spec.egress.default must be deny");
+    ((g && g.allow) || []).forEach(a => { if (((a && a.methods) || ["GET"]).some(m => m !== "GET")) r.push(`REFUSED: egress ${a.host} non-GET · read only`); });
+    (gw.spec.credentials || []).forEach(c => { if (!c || !/^(vault|env|secret):\/\//.test(c.ref) || Object.keys(c).some(k => !["name","ref","scope"].includes(k)))
+      e.push("Gateway.spec.credentials: references only, never values"); }); }
+  if (!isInt(b.maxSteps, 1, 8)) e.push("Plan.spec.budget.maxSteps 1..8");
+  if (!isInt(b.timeoutSeconds, 1, 600)) e.push("Plan.spec.budget.timeoutSeconds 1..600");
+  if (w && Array.isArray(w.steps)) {
+    if (w.steps.length > b.maxSteps) e.push("Plan.spec.walk is over budget.maxSteps");
+    if (t.url !== (w.page || {}).url) e.push("Plan.spec.target.url ≠ walk.page.url");
+    if (t.domDigestSha256 !== w.dom_digest_sha256) e.push("Plan.spec.target.domDigestSha256 ≠ walk.dom_digest_sha256");
+    if (rb && Array.isArray(rb.spec.verbs)) w.steps.forEach((x, i) => { if (x && !rb.spec.verbs.includes(VURI + x.verb)) e.push(`step ${i}: ${VURI}${x.verb} not allowed by Robot`); });
+  } else e.push("Plan.spec.walk must be an ae.walk/0.1 plan");
+  const sl = p.seal || {};
+  if (!H64.test(sl.sha256 || "") || sl.authority !== AUTH || sl.algorithm !== SEAL_ALG) e.push("Plan.seal missing");
+  else if (!e.length && await sha256hex(canon(sealBody(p))) !== sl.sha256) e.push("Plan.seal.sha256 no coincide con el Plan canónico (¿editado? vuelve a sellarlo)");
+  return {errors: e, refusals: r, walk: w, plan: p, robot: rb, gateway: gw};
 }
 const samePage = u => { try { const a = new URL(u, location.href), n = x => x.replace(/index\.html?$/, "");
   return a.origin === location.origin && n(a.pathname) === n(location.pathname); } catch(e){ return false; } };
@@ -150,7 +194,7 @@ class AsimovWalker extends HTMLElement {
     this.bot = this.$(".bot"); this.fig = this.$(".fig"); this.layers = [...r.querySelectorAll(".s")];
     this.ring = this.$(".ring"); this.bub = this.$(".bub"); this.sr = this.$(".sr");
     this.x = 0; this.y = 0; this.face = 1; this.frame = "idle0";
-    this.lang = "es"; this.voice = false; this.speed = 120; this._rc = []; this._plan = null;
+    this.lang = "es"; this.voice = false; this.speed = 120; this._rc = []; this._docs = []; this._plan = null;
     this.token = 0; this.target = null; this.busy = false; this.idleT = null;
     this._sy = 0; this._sx = 0; this.inLane = false; this._pad = null;
   }
@@ -436,6 +480,9 @@ class AsimovWalker extends HTMLElement {
   }
   /* ---------- Hermes bridge: play(plan) · ae.walk/0.1 · runs only after a human hold ---------- */
   receipts(){ return this._rc.slice(); }
+  manifests(){ return this._docs.slice(); }   // ae.io/v1alpha1 Approval + Receipt documents written by bundle runs
+  async _doc(d, extra){ await sealDoc(d, extra); this._docs.push(d);
+    this.dispatchEvent(new CustomEvent("asimov-manifest", {detail: d, bubbles: true, composed: true})); return d; }
   async _decide(plan, decision){
     const last = [...this._rc].reverse().find(r => r.kind === "decision");
     const rec = {kind: "decision", decision, plan: plan.receipt.sha256, prev: last ? last.sha256 : plan.receipt.sha256,
@@ -446,12 +493,12 @@ class AsimovWalker extends HTMLElement {
     this.dispatchEvent(new CustomEvent("asimov-decision", {detail: rec, bubbles: true, composed: true}));
     return rec;
   }
-  _sheetAsk(plan, lang, errors, warn){         // resolves "APPROVED" | "REFUSED" | "CLOSED"
+  _sheetAsk(plan, lang, errors, warn, tag){         // resolves "APPROVED" | "REFUSED" | "CLOSED"
     const T = SHEET[lang] || SHEET.es, sh = this.$(".sheet"), ok = this.$(".sheet .ok"), no = this.$(".sheet .no");
     const bar = ok.querySelector("i"), list = this.$(".sheet ol"), wr = this.$(".sheet .wr");
     const prevFocus = document.activeElement;
     this.$("#aw-sh-t").textContent = errors ? T.bad : T.title(plan.steps.length);
-    this.$(".sheet .pg").textContent = errors ? "" : `${plan.page.title || plan.page.url || ""} · ${T.rc} ⛓ ${plan.receipt.sha256.slice(0, 16)}…`;
+    this.$(".sheet .pg").textContent = errors ? "" : `${tag ? tag + " · " : ""}${plan.page.title || plan.page.url || ""} · ${T.rc} ⛓ ${plan.receipt.sha256.slice(0, 16)}…`;
     wr.hidden = !(errors || warn); wr.textContent = errors ? errors.slice(0, 6).join(" · ") : warn ? `${T.other} ${plan.page.url}` : "";
     list.textContent = "";
     if (!errors) plan.steps.forEach(st => { const li = document.createElement("li"), tx = st.text ? (st.text[lang] || st.text.es || Object.values(st.text)[0]) : "";
@@ -470,7 +517,7 @@ class AsimovWalker extends HTMLElement {
         res(v); };
       const tick = now => { const k = Math.min(1, (now - t0) / HOLD_MS);
         bar.style.width = (this.reduced ? Math.floor(k * 4) / 4 : k) * 100 + "%";
-        if (k >= 1) { ok.classList.add("done"); ok.querySelector("span").textContent = T.ok; end("APPROVED"); }
+        if (k >= 1) { this._held = Math.round(now - t0); ok.classList.add("done"); ok.querySelector("span").textContent = T.ok; end("APPROVED"); }
         else raf = requestAnimationFrame(tick); };
       const down = e => { if (fin || held) return; if (e.button > 0) return; e.preventDefault(); held = true; t0 = performance.now();
         raf = requestAnimationFrame(tick); };
@@ -483,21 +530,37 @@ class AsimovWalker extends HTMLElement {
       setTimeout(() => { try { (errors ? no : ok).focus({preventScroll: true}); } catch(e){} }, 30);
     });
   }
-  async play(plan, opt = {}){
-    if (typeof plan === "string") { try { plan = JSON.parse(plan); } catch(e){ plan = null; } }
-    const lang = (opt.lang || this.lang || "es").slice(0, 2);
-    let errors = planErrors(plan);
+  async play(input, opt = {}){
+    if (typeof input === "string") { try { input = JSON.parse(input); } catch(e){ input = null; } }
+    const lang = (opt.lang || this.lang || "es").slice(0, 2), crypt = !!(window.crypto && crypto.subtle);
+    let plan = input, bx = null, errors = [];
+    if (isBundle(input)) {                     // ae.io/v1alpha1: Robot + Gateway + sealed Plan (Approvals inside are ignored)
+      if (!crypt) errors = ["sin crypto.subtle: no puedo comprobar el sello (usa https)"];
+      else { bx = await bundleCheck(docsOf(input)); errors = bx.errors.concat(bx.refusals); plan = bx.walk; }
+    }
+    if (!errors.length) errors = planErrors(plan);
     if (!errors.length) {
-      if (!(window.crypto && crypto.subtle)) errors = ["sin crypto.subtle: no puedo comprobar el recibo (usa https)"];
+      if (!crypt) errors = ["sin crypto.subtle: no puedo comprobar el recibo (usa https)"];
       else if (await sha256hex(canon(planBody(plan))) !== plan.receipt.sha256) errors = ["receipt.sha256 no coincide con el plan canónico (¿editado? vuelve a sellarlo con walk_plan action=seal)"];
     }
     this.stop(); this.hush();
     if (errors.length) { await this._sheetAsk(plan, lang, errors); return {decision: "INVALID", errors}; }
-    const decision = await this._sheetAsk(plan, lang, null, plan.page.url && !samePage(plan.page.url));
+    const tag = bx ? `${API} · Plan/${bx.plan.metadata.name} ⛓ ${bx.plan.seal.sha256.slice(0, 12)}…` : "";
+    this._held = 0;
+    const decision = await this._sheetAsk(plan, lang, null, plan.page.url && !samePage(plan.page.url), tag);
     const receipt = await this._decide(plan, decision);
-    if (decision !== "APPROVED") { this.nod(); return {decision, receipt}; }
+    let approval = null;
+    if (bx && decision !== "CLOSED") {         // the human's decision as an ae.io Approval scoped to this one Plan seal
+      const now = new Date(), iso = d => d.toISOString().replace(/\.\d{3}Z$/, "Z"), ps = bx.plan.seal.sha256;
+      approval = await this._doc({apiVersion: API, kind: "Approval", metadata: {name: "approval-" + ps.slice(0, 12)},
+        spec: {who: AUTH, method: {kind: "hold", minMs: HOLD_MS}, scope: {planSha256: ps}, expiresAt: iso(new Date(+now + 600000))},
+        status: decision === "APPROVED" ? {decision, decidedAt: iso(now), heldMs: this._held} : {decision, decidedAt: iso(now)}});
+    }
+    if (decision !== "APPROVED") { this.nod(); return {decision, receipt, approval}; }
     // approved by a human hold: run the steps (screen only — walk, point, speak; never click or type)
-    const tk = ++this.token, skipped = []; this._plan = plan.receipt.sha256;
+    const tk = ++this.token, skipped = [], res = plan.steps.map(() => "stopped"); this._plan = plan.receipt.sha256;
+    let timedOut = false;
+    const timer = bx ? setTimeout(() => { if (this._alive(tk)) { timedOut = true; this.stop(); } }, bx.plan.spec.budget.timeoutSeconds * 1000) : 0;
     const txt = st => st.text ? (st.text[lang] || st.text.es || Object.values(st.text)[0]) : "";
     const talk = async (t, el) => { if (!t) return; if (el) { this.target = el; this._ringUpdate(); }
       await this.say(t, lang); await sleep(Math.max(2400, t.length * 55)); };
@@ -505,19 +568,27 @@ class AsimovWalker extends HTMLElement {
       for (const [i, st] of plan.steps.entries()) {
         if (!this._alive(tk)) break;
         const el = st.target ? this._el(st.target) : null;
-        if (st.target && !el) { skipped.push(i); continue; }
+        if (st.target && !el) { skipped.push(i); res[i] = "skipped"; continue; }
         this.hush();
         if (st.verb === "walkTo") { if (!await this.walkTo(el, {_tk: tk})) break; if (txt(st)) { this.busy = true; await this.point(el, {_tk: tk}); await talk(txt(st), el); } }
         else if (st.verb === "point") { this.busy = true; await this.point(el, {_tk: tk}); await talk(txt(st), el); }
         else if (st.verb === "say") { if (!el) this.unring(); await talk(txt(st), el); }
         else if (st.verb === "wave") { await this.wave({_tk: tk}); await talk(txt(st), el); }
         else if (st.verb === "nod") { await this.nod({_tk: tk}); await talk(txt(st), el); }
+        if (this._alive(tk)) res[i] = "done";
         if (opt.onStep) try { opt.onStep(st, i); } catch(e){}
       }
-    } finally { this._plan = null; }
+    } finally { this._plan = null; clearTimeout(timer); }
     const done = this._alive(tk);
     if (done) { this.busy = false; this.show("idle0"); this._idle(); }
-    return {decision, receipt, done, skipped};
+    let receiptDoc = null;
+    if (bx) {                                  // chained Receipt: prev = last Receipt seal on this page, or GENESIS
+      const last = [...this._docs].reverse().find(d => d.kind === "Receipt");
+      receiptDoc = await this._doc({apiVersion: API, kind: "Receipt", metadata: {name: "receipt-" + approval.seal.sha256.slice(0, 12)},
+        spec: {prev: last ? last.seal.sha256 : "GENESIS", planSha256: bx.plan.seal.sha256, approvalSha256: approval.seal.sha256,
+               steps: plan.steps.map((st, i) => st.target ? {i, verb: st.verb, target: st.target, result: res[i]} : {i, verb: st.verb, result: res[i]})}});
+    }
+    return {decision, receipt, done, skipped, approval, receiptDoc, timedOut};
   }
   async tour(steps = [], opt = {}){
     const tk = ++this.token;
