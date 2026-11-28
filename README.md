@@ -1,101 +1,105 @@
 # asimov-walker · Asimov camina
 
-**Guía que camina por cualquier página web y te señala dónde tocar, consciente del DOM.** Un Web Component (`<asimov-walker>`) sin dependencias, en un solo archivo (~89 KB), con sprites renderizados del CAD del robot **Asimov 1** de Menlo Research.
+**English** · [Español](README.es.md)
 
-> **El agente propone. El humano comprueba y decide.**
+**A DOM-aware guide that walks across any web page and points at what to tap next.** One zero-dependency Web Component (`<asimov-walker>`) in a single file, with sprites rendered from the CAD of Menlo Research's **Asimov 1** robot.
 
-**Demo en vivo:** <https://lutheraninstitute.github.io/asimov-walker/>
+> **The agent proposes. The human checks and decides.**
 
-## Instalar (3 líneas)
+Screen only · never drives a real robot. It guides; you make every tap.
+
+**Live demo:** <https://lutheraninstitute.github.io/asimov-walker/>
+
+## Install (3 lines)
 
 ```html
 <script src="https://lutheraninstitute.github.io/asimov-walker/asimov-walker.js"></script>
-<asimov-walker lang="es"></asimov-walker>
-<script>ASIMOV_WALKER.tour([{target:"#buscar", text:"Escribe aquí lo que buscas"}, {target:"#enviar", text:"Cuando estés listo, toca aquí"}]);</script>
+<asimov-walker lang="en"></asimov-walker>
+<script>ASIMOV_WALKER.tour([{target:"#search", text:"Type what you're looking for here"}, {target:"#send", text:"When you're ready, tap here"}]);</script>
 ```
 
-Atributos: `lang="es|en|pt"`, `start="right|left"`, `scale="0.8"`. `window.ASIMOV_WALKER` apunta al primer `<asimov-walker>` de la página.
+Attributes:
+
+| attribute | values | what it does |
+|---|---|---|
+| `lang` | `es` (default) · `en` · `pt` | bubble label, sheet text, voice |
+| `start` | `right` (default) · `left` | where Asimov stands when the page loads |
+| `scale` | e.g. `0.8` | sprite size (default depends on viewport width) |
+| `lane` | `auto` (default) · `always` · `off` | floor lane on phones, see below |
+| `reserve` | `off` | don't add `padding-bottom` to `<body>` for the lane |
+
+`window.ASIMOV_WALKER` is the first `<asimov-walker>` on the page.
 
 ## API
 
-| método | qué hace |
+| method | what it does |
 |---|---|
-| `walkTo(target)` | camina hasta el elemento (selector o `Element`), desplazando la página si hace falta |
-| `point(target)` | señala arriba / al frente / abajo según dónde esté el elemento y lo enmarca con un anillo |
-| `wave()` | saluda |
-| `nod()` | asiente |
-| `say(text, lang)` | muestra un globo (y voz opcional con `el.voice = true`); genera un recibo |
-| `tour([{target, text, lang}], {lang, onStep})` | recorrido: caminar → señalar → decir, paso a paso |
-| `stop()` | detiene cualquier acción en curso |
-| `describe(target)` | texto accesible del elemento (`aria-label`, `title`, `aria-labelledby` o texto visible) |
-| `play(plan)` | muestra un plan [`ae.walk/0.1`](docs/WALK_PLAN.md) de Hermes, comprueba su sha-256 y lo ejecuta **solo** tras mantener presionado ≥ 900 ms; devuelve `{decision, receipt, done, skipped}` |
-| `receipts()` | copia de todos los recibos: pasos (`{target, text, time, sha256, plan?}`) y decisiones (`APPROVED`/`REFUSED`) |
+| `walkTo(target)` | walks to the element (selector or `Element`), scrolling the page if needed |
+| `point(target)` | points up / forward / down depending on where the element is, and frames it with a ring |
+| `wave()` | waves |
+| `nod()` | nods |
+| `say(text, lang)` | shows a speech bubble (optional voice with `el.voice = true`) and makes a receipt |
+| `tour([{target, text, lang}], {lang, onStep})` | a guided tour: walk → point → say, step by step |
+| `stop()` | stops whatever is running |
+| `describe(target)` | the element's accessible text (`aria-label`, `title`, `aria-labelledby` or visible text) |
+| `play(plan)` | shows an [`ae.walk/0.1`](docs/WALK_PLAN.md) plan from Hermes, re-checks its sha-256, and runs it **only** after a press-and-hold of ≥ 900 ms; returns `{decision, receipt, done, skipped}` |
+| `receipts()` | a copy of every receipt: steps (`{target, text, time, sha256, plan?}`) and decisions (`APPROVED` / `REFUSED`) |
 
-## Accesibilidad y seguridad
+## On phones: the floor lane
 
-- **Solo guía, nunca toca:** `pointer-events: none` en todo el overlay; no hace click, no escribe, no envía formularios.
-- Etiqueta permanente en el globo: **"DEMO · solo guía · tú haces cada toque"**.
-- `prefers-reduced-motion`: en vez de caminar, se desvanece y reaparece junto al destino; sin animaciones de pulso.
-- Región `aria-live="polite"` que anuncia lo que dice el guía a lectores de pantalla.
+On viewports up to 760 px wide (or when there is no side gutter wide enough next to the target), Asimov walks in a **floor lane**: a strip along the bottom of the screen. It stops under the target and points up at it. The speech bubble sits above the lane and never covers the target. The page reserves a `padding-bottom` equal to the lane height (plus `safe-area-inset-bottom`), so no content ends up hidden under it. `lane="always"` forces it, `lane="off"` turns it off, `reserve="off"` leaves your `padding-bottom` alone. Colours: `--aw-lane-bg`, `--aw-lane-line`. On desktop, where there is room beside the target, nothing changes.
 
-## Recibos
+## Accessibility and safety
 
-Cada `say()` produce un recibo `{target, text, time, sha256}` (SHA-256 del paso, vía `crypto.subtle`), visible en el globo (`⛓ sha-256 …`), guardado en `ASIMOV_WALKER.receipts()` y emitido como evento `asimov-receipt`:
+- **Guides, never touches:** `pointer-events: none` on the whole overlay; it never clicks, types or submits a form.
+- A permanent label on every bubble: **"DEMO · guide only · you make every tap"**.
+- `prefers-reduced-motion`: instead of walking it fades out and reappears by the target; no pulse animation.
+- An `aria-live="polite"` region announces what the guide says to screen readers.
+- The approval sheet works with mouse, finger, Space or Enter (hold); Esc refuses.
+
+## Receipts
+
+Every `say()` produces a receipt `{target, text, time, sha256}` (SHA-256 of the step, via `crypto.subtle`), shown in the bubble (`⛓ sha-256 …`), kept in `ASIMOV_WALKER.receipts()` and dispatched as an `asimov-receipt` event:
 
 ```js
 addEventListener("asimov-receipt", e => console.log(e.detail));
 ```
 
-## Asimov-agent con Hermes
+## Asimov-agent with Hermes · `ae.walk/0.1`
 
-**El agente propone. El humano comprueba y decide.**
-
-Asimov es el cuerpo visible del agente. Hermes lee la página (solo lectura), propone un recorrido, y la persona decide con su dedo:
+Asimov is the visible body of the agent. Hermes reads the page (read only), proposes a tour, and the person decides with their own finger:
 
 ```text
-Hermes Agent (main) + hermes-ae  ae({"op":"viewport_dom"})   resumen DOM por CDP, solo lectura, recibo VIEWPORT://DOM_AWARENESS
-        → walk_plan(digest | url, goal)                        plan ae.walk/0.1 (≤ 8 pasos, ES primero), sellado sha-256, WALK://PLAN
-        → ASIMOV_WALKER.play(plan)                             la página recalcula el sha-256 y muestra «Asimov propone N pasos»
-        → mantener presionado ≥ 900 ms (o Rechazar / Esc)      solo el humano aprueba
-        → recibo APPROVED | REFUSED  (HUMAN://ROOT)            ASIMOV_WALKER.receipts()
-        → Asimov camina, señala y habla                        nunca hace click, ni escribe, ni envía
+Hermes Agent + hermes-ae   ae({"op":"viewport_dom"})       DOM digest over CDP, read only, receipt VIEWPORT://DOM_AWARENESS
+        → walk_plan(digest | url, goal)                    ae.walk/0.1 plan (≤ 8 steps, Spanish first), sealed sha-256, WALK://PLAN
+        → ASIMOV_WALKER.play(plan)                         the page re-computes the sha-256 and shows "Asimov proposes N steps"
+        → press and hold ≥ 900 ms (or Refuse / Esc)        only the human approves; a short tap does nothing
+        → APPROVED | REFUSED receipt (HUMAN://ROOT)        ASIMOV_WALKER.receipts()
+        → Asimov walks, points and speaks                  never clicks, types or submits
 ```
 
-1. **Instalar el plugin** ([`hermes/`](hermes/README.md), MIT, solo stdlib):
+1. **Install the plugin** ([`hermes/`](hermes/README.md), MIT, stdlib only):
    ```bash
    hermes plugins install LutheranInstitute/asimov-walker/hermes --enable
-   # o: cp -r hermes ~/.hermes/plugins/hermes-asimov-walker && hermes plugins enable hermes-asimov-walker
+   # or: cp -r hermes ~/.hermes/plugins/hermes-asimov-walker && hermes plugins enable hermes-asimov-walker
    ```
-2. **Pedir un plan** al agente: `walk_plan({"digest": <salida de viewport_dom>, "goal": "…"})` o `walk_plan({"url": "https://…", "goal": "…"})`. El LLM puede reescribir los textos y re-sellar con `{"action":"seal","plan":…}`; la herramienta en sí nunca llama a un modelo.
-3. **Reproducir en la página**: `ASIMOV_WALKER.play(plan)`. En la demo: botón **▶ Plan de Hermes**, `?plan=examples/plan-demo.json` (solo mismo origen) o **Pegar plan**.
-4. **Guardar la decisión** (opcional): `walk_plan({"action":"record","plan":…,"decision":<recibo>})` la copia a la cadena local.
+2. **Ask the agent for a plan:** `walk_plan({"digest": <viewport_dom output>, "goal": "…"})` or `walk_plan({"url": "https://…", "goal": "…"})`. The LLM may rewrite the step texts and re-seal with `{"action":"seal","plan":…}`; the tool itself never calls a model.
+3. **Play it on the page:** `ASIMOV_WALKER.play(plan)`. In the demo: the **▶ Plan de Hermes** button, `?plan=examples/plan-demo.json` (same origin only) or **Pegar plan** (paste plan).
+4. **Record the decision** (optional): `walk_plan({"action":"record","plan":…,"decision":<receipt>})` appends it to the local chain.
 
-Formato y sellos: [`docs/WALK_PLAN.md`](docs/WALK_PLAN.md) · JSON Schema: [`schema/ae.walk-0.1.schema.json`](schema/ae.walk-0.1.schema.json) · ejemplo: [`examples/plan-demo.json`](examples/plan-demo.json) · demo: <https://lutheraninstitute.github.io/asimov-walker/?plan=examples/plan-demo.json>
+Format and seals: [`docs/WALK_PLAN.md`](docs/WALK_PLAN.md) · JSON Schema: [`schema/ae.walk-0.1.schema.json`](schema/ae.walk-0.1.schema.json) · example: [`examples/plan-demo.json`](examples/plan-demo.json) · demo: <https://lutheraninstitute.github.io/asimov-walker/?plan=examples/plan-demo.json>
 
-## Regenerar los sprites
+## Re-rendering the sprites
 
-Ver [`render/README.md`](render/README.md): three.js + urdf-loader en Chromium headless → atlas de 96 colores → incrustado en `asimov-walker.js`.
+See [`render/README.md`](render/README.md): three.js + urdf-loader in headless Chromium → palette atlas → embedded in `asimov-walker.js` by `render/build.py`.
 
-## Créditos
+## Credits and license
 
-- Robot: **Asimov 1** © Menlo Research, CERN-OHL-S-2.0 · <https://github.com/menloresearch/asimov-1> (mallas sin modificar, no redistribuidas; sin afiliación). Ver [NOTICE.md](NOTICE.md).
-- Código: L:// Instituto Luterano · #OSW LAB, hecho con Hark. Licencia **GPL-2.0** ([LICENSE](LICENSE)).
+- Model: Asimov 1 © Menlo Research · CERN-OHL-S-2.0 · github.com/menloresearch/asimov-1 (sprites rendered from the unmodified model). Meshes are not redistributed; not affiliated with Menlo Research. See [NOTICE.md](NOTICE.md).
+- Code: L:// Instituto Luterano · #OSW LAB, made with Hark. License **GPL-2.0** ([LICENSE](LICENSE)) + [NOTICE.md](NOTICE.md).
+- Hermes plugin ([`hermes/`](hermes/)): **MIT** ([hermes/LICENSE](hermes/LICENSE)).
 - Render: three.js, urdf-loader.
 
----
-
-## English
-
-**asimov-walker** is a zero-dependency Web Component that walks across any web page and points at what to tap next (DOM-aware). Sprites are rendered from Menlo Research's Asimov 1 CAD. It only guides and never acts: `pointer-events:none`, no clicks, no form submits; reduced-motion users get a fade instead of a walk. Every `say()` emits a SHA-256 receipt.
-
-```html
-<script src="https://lutheraninstitute.github.io/asimov-walker/asimov-walker.js"></script>
-<asimov-walker lang="en"></asimov-walker>
-<script>ASIMOV_WALKER.tour([{target:"#search", text:"Type here"}]);</script>
-```
-
-API: `walkTo`, `point`, `wave`, `nod`, `say`, `tour`, `stop`, `describe`, `play(plan)`, `receipts()`.
-
-**Asimov-agent with Hermes:** install the [`hermes/`](hermes/README.md) plugin (`hermes plugins install LutheranInstitute/asimov-walker/hermes --enable`); Hermes' `walk_plan` turns a read-only `viewport_dom` digest (or a URL) into a sealed `ae.walk/0.1` plan; `ASIMOV_WALKER.play(plan)` re-hashes it, shows an approval sheet, and runs it only after a human press-and-hold, leaving an APPROVED/REFUSED receipt. See [docs/WALK_PLAN.md](docs/WALK_PLAN.md). Live demo: <https://lutheraninstitute.github.io/asimov-walker/>. Code GPL-2.0; sprites are renders of Asimov 1 (CERN-OHL-S-2.0), see NOTICE.md.
+Screen only · never drives a real robot.
 
 *The agent proposes. The human checks and decides.*
