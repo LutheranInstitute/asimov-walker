@@ -31,6 +31,8 @@ Atributos: `lang="es|en|pt"`, `start="right|left"`, `scale="0.8"`, `lane="auto|a
 | `stop()` | detiene cualquier acción en curso |
 | `describe(target)` | texto accesible del elemento (`aria-label`, `title`, `aria-labelledby` o texto visible) |
 | `play(plan)` | muestra un plan [`ae.walk/0.1`](docs/WALK_PLAN.md) de Hermes, comprueba su sha-256 y lo ejecuta **solo** tras mantener presionado ≥ 900 ms; devuelve `{decision, receipt, done, skipped}` |
+| `play(paquete)` | lo mismo con un paquete [`ae.io/v1alpha1`](docs/AE_MANIFESTS.es.md) (Robot + Gateway + Plan sellado); además escribe un Approval y un Receipt encadenado |
+| `manifests()` | los documentos `ae.io/v1alpha1` Approval y Receipt escritos en esta página |
 | `receipts()` | copia de todos los recibos: pasos (`{target, text, time, sha256, plan?}`) y decisiones (`APPROVED`/`REFUSED`) |
 
 ## En el teléfono: carril de piso
@@ -77,6 +79,16 @@ Hermes Agent (main) + hermes-ae  ae({"op":"viewport_dom"})   resumen DOM por CDP
 4. **Guardar la decisión** (opcional): `walk_plan({"action":"record","plan":…,"decision":<recibo>})` la copia a la cadena local.
 
 Formato y sellos: [`docs/WALK_PLAN.md`](docs/WALK_PLAN.md) · JSON Schema: [`schema/ae.walk-0.1.schema.json`](schema/ae.walk-0.1.schema.json) · ejemplo: [`examples/plan-demo.json`](examples/plan-demo.json) · demo: <https://lutheraninstitute.github.io/asimov-walker/?plan=examples/plan-demo.json>
+
+## Manifiestos · `ae.io/v1alpha1`
+
+Nuestra propia especificación declarativa, **con la persona primero**, alrededor de `ae.walk/0.1`, en cinco tipos: **Robot** (cuerpo, verbos `robot://asimov/<verbo>` permitidos, modo: solo corre `screen`; `sim`/`physical` se rechazan, y `physical` además exige `root.deadman: true`), **Gateway** (salida denegada por defecto, solo `GET` al mismo origen, credenciales solo por referencia), **Plan** (caminata sellada anclada a una URL + resumen DOM, presupuesto ≤ 8 pasos y tiempo límite), **Approval** (`HUMAN://ROOT`, mantener ≥ 900 ms, un solo sello de Plan, vence; solo lo escribe la página) y **Receipt** (sha-256 encadenado). JSON es el formato canónico; las herramientas de Python también leen un subconjunto mínimo de YAML.
+
+```bash
+# Hermes: walk_plan {"action":"manifest","url":"…","goal":"…"} → paquete · {"action":"validate","bundle":…} → errors / refusals / runnable
+```
+
+En vivo: <https://lutheraninstitute.github.io/asimov-walker/?plan=examples/manifest-demo.json> · especificación: [`docs/AE_MANIFESTS.es.md`](docs/AE_MANIFESTS.es.md) · esquema: [`schema/ae.io-v1alpha1.schema.json`](schema/ae.io-v1alpha1.schema.json). La forma de los documentos se inspira en [google/ax](https://github.com/google/ax) (Apache-2.0); el diseño y el código son nuestros.
 
 ## Regenerar los sprites
 

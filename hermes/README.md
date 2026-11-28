@@ -35,7 +35,11 @@ Environment: `HERMES_WALKER_LEDGER` (local chain; default `~/.hermes/asimov-walk
 {"action": "check",  "plan": {…}}
 {"action": "record", "plan": {…}, "decision": {…receipt from ASIMOV_WALKER.receipts()…}}
 {"action": "chain"}
+{"action": "manifest", "url": "https://lutheraninstitute.github.io/asimov-walker/", "goal": "Create my first GitHub"}
+{"action": "validate", "bundle": {…ae.io/v1alpha1 bundle, list, or JSON / YAML-subset text…}}
 ```
+
+`manifest` / `validate` speak [`ae.io/v1alpha1`](../docs/AE_MANIFESTS.md): Robot + Gateway + sealed Plan (no Approval: only a human hold on the page writes one). `validate` reports `errors`, `refusals` (mode `sim`/`physical` and non-GET egress are always refused: screen only) and `runnable`.
 
 Then, on the page: `ASIMOV_WALKER.play(plan)` (or the demo with `?plan=…` / "Pegar plan"). The page re-hashes the plan, shows the steps, and runs them only after a hold of ≥ 900 ms; a short tap does not approve. The human's APPROVED / REFUSED decision becomes a receipt.
 

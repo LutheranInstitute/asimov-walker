@@ -35,7 +35,11 @@ Variables: `HERMES_WALKER_LEDGER` (cadena local; por defecto `~/.hermes/asimov-w
 {"action": "check",  "plan": {…}}
 {"action": "record", "plan": {…}, "decision": {…recibo de ASIMOV_WALKER.receipts()…}}
 {"action": "chain"}
+{"action": "manifest", "url": "https://lutheraninstitute.github.io/asimov-walker/", "goal": "Crear mi primer GitHub"}
+{"action": "validate", "bundle": {…paquete ae.io/v1alpha1, lista o texto JSON / YAML mínimo…}}
 ```
+
+`manifest` / `validate` hablan [`ae.io/v1alpha1`](../docs/AE_MANIFESTS.es.md): Robot + Gateway + Plan sellado (sin Approval: solo el gesto de una persona en la página lo escribe). `validate` informa `errors`, `refusals` (los modos `sim`/`physical` y la salida que no es GET siempre se rechazan: solo pantalla) y `runnable`.
 
 Luego, en la página: `ASIMOV_WALKER.play(plan)` (o la demo con `?plan=…` / «Pegar plan»).
 

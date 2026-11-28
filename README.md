@@ -43,6 +43,8 @@ Attributes:
 | `stop()` | stops whatever is running |
 | `describe(target)` | the element's accessible text (`aria-label`, `title`, `aria-labelledby` or visible text) |
 | `play(plan)` | shows an [`ae.walk/0.1`](docs/WALK_PLAN.md) plan from Hermes, re-checks its sha-256, and runs it **only** after a press-and-hold of ≥ 900 ms; returns `{decision, receipt, done, skipped}` |
+| `play(bundle)` | the same for an [`ae.io/v1alpha1`](docs/AE_MANIFESTS.md) bundle (Robot + Gateway + sealed Plan); also writes an Approval and a chained Receipt |
+| `manifests()` | the `ae.io/v1alpha1` Approval and Receipt documents written on this page |
 | `receipts()` | a copy of every receipt: steps (`{target, text, time, sha256, plan?}`) and decisions (`APPROVED` / `REFUSED`) |
 
 ## On phones: the floor lane
@@ -88,6 +90,16 @@ Hermes Agent + hermes-ae   ae({"op":"viewport_dom"})       DOM digest over CDP, 
 4. **Record the decision** (optional): `walk_plan({"action":"record","plan":…,"decision":<receipt>})` appends it to the local chain.
 
 Format and seals: [`docs/WALK_PLAN.md`](docs/WALK_PLAN.md) · JSON Schema: [`schema/ae.walk-0.1.schema.json`](schema/ae.walk-0.1.schema.json) · example: [`examples/plan-demo.json`](examples/plan-demo.json) · demo: <https://lutheraninstitute.github.io/asimov-walker/?plan=examples/plan-demo.json>
+
+## Manifests · `ae.io/v1alpha1`
+
+Our own declarative, **human-root-first** spec around `ae.walk/0.1`, in five kinds: **Robot** (body, allowed `robot://asimov/<verb>`, mode: only `screen` runs; `sim`/`physical` are refused, and `physical` also requires `root.deadman: true`), **Gateway** (egress deny by default, same-origin `GET` only, credentials as references only), **Plan** (sealed walk pinned to a URL + DOM digest, budget ≤ 8 steps and a timeout), **Approval** (`HUMAN://ROOT`, hold ≥ 900 ms, one Plan seal, expires; written only by the page) and **Receipt** (sha-256 chained). JSON is canonical; the Python tools also read a minimal YAML subset.
+
+```bash
+# Hermes: walk_plan {"action":"manifest","url":"…","goal":"…"} → bundle · {"action":"validate","bundle":…} → errors / refusals / runnable
+```
+
+Live: <https://lutheraninstitute.github.io/asimov-walker/?plan=examples/manifest-demo.json> · spec: [`docs/AE_MANIFESTS.md`](docs/AE_MANIFESTS.md) · schema: [`schema/ae.io-v1alpha1.schema.json`](schema/ae.io-v1alpha1.schema.json). The document shape is inspired by [google/ax](https://github.com/google/ax) (Apache-2.0); design and code are our own.
 
 ## Re-rendering the sprites
 
