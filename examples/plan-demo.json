@@ -72,10 +72,10 @@
    "verb": "nod"
   }
  ],
- "created": "2026-11-27T20:48:21Z",
+ "created": "2026-11-28T03:58:42Z",
  "goal": "Crear mi primer GitHub: correo, cuenta, repositorio y README",
  "receipt": {
-  "sha256": "158fbd7ef612b75379e7b9c2d22c2feb73402263278bf5bbd48da43911659318",
+  "sha256": "7f3dfc0803ca01967c5a311bfd1d32c90c9f96d0d9e384e824ae104bdac717b2",
   "prev": "GENESIS",
   "authority": "HUMAN://ROOT",
   "state": "AWAITING_APPROVAL"
