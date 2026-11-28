@@ -1,0 +1,160 @@
+{
+ "apiVersion": "ae.io/v1alpha1",
+ "kind": "List",
+ "items": [
+  {
+   "apiVersion": "ae.io/v1alpha1",
+   "kind": "Robot",
+   "metadata": {
+    "name": "asimov-walker"
+   },
+   "spec": {
+    "body": {
+     "kind": "asimov-walker-sprite",
+     "ref": "https://lutheraninstitute.github.io/asimov-walker/asimov-walker.js"
+    },
+    "mode": "screen",
+    "verbs": [
+     "robot://asimov/walkTo",
+     "robot://asimov/point",
+     "robot://asimov/wave",
+     "robot://asimov/nod",
+     "robot://asimov/say"
+    ],
+    "root": {
+     "authority": "HUMAN://ROOT",
+     "deadman": false
+    }
+   }
+  },
+  {
+   "apiVersion": "ae.io/v1alpha1",
+   "kind": "Gateway",
+   "metadata": {
+    "name": "same-origin-read"
+   },
+   "spec": {
+    "egress": {
+     "default": "deny",
+     "allow": [
+      {
+       "host": "same-origin",
+       "methods": [
+        "GET"
+       ]
+      }
+     ]
+    },
+    "credentials": []
+   }
+  },
+  {
+   "apiVersion": "ae.io/v1alpha1",
+   "kind": "Plan",
+   "metadata": {
+    "name": "primer-github"
+   },
+   "spec": {
+    "robotRef": "asimov-walker",
+    "gatewayRef": "same-origin-read",
+    "target": {
+     "url": "https://lutheraninstitute.github.io/asimov-walker/",
+     "domDigestSha256": "83b378ad598212ed9f50b1fc638c101d1b1929c06b09ed8799b79bace2fb419c"
+    },
+    "budget": {
+     "maxSteps": 8,
+     "timeoutSeconds": 120
+    },
+    "walk": {
+     "schema": "ae.walk/0.1",
+     "page": {
+      "url": "https://lutheraninstitute.github.io/asimov-walker/",
+      "title": "Asimov camina · guía DOM-aware · DEMO"
+     },
+     "dom_digest_sha256": "83b378ad598212ed9f50b1fc638c101d1b1929c06b09ed8799b79bace2fb419c",
+     "steps": [
+      {
+       "verb": "say",
+       "text": {
+        "es": "Hola, soy Asimov. Propongo 6 paradas en «Asimov camina · guía DOM-aware · DEMO» para: Crear mi primer GitHub: correo, cuenta, repositorio y README. Tú decides cada toque.",
+        "en": "Hi, I'm Asimov. I propose 6 stops on “Asimov camina · guía DOM-aware · DEMO” for: Crear mi primer GitHub: correo, cuenta, repositorio y README. You decide every tap.",
+        "pt": "Olá, sou o Asimov. Proponho 6 paradas em «Asimov camina · guía DOM-aware · DEMO» para: Crear mi primer GitHub: correo, cuenta, repositorio y README. Você decide cada toque."
+       }
+      },
+      {
+       "verb": "walkTo",
+       "target": "#h-gh",
+       "text": {
+        "es": "Aquí: «Tu primer GitHub».",
+        "en": "Here: “Tu primer GitHub”.",
+        "pt": "Aqui: «Tu primer GitHub»."
+       }
+      },
+      {
+       "verb": "walkTo",
+       "target": "#gh1",
+       "text": {
+        "es": "Aquí: «1 Correo Usa un correo que sea tuyo y que puedas abrir hoy».",
+        "en": "Here: “1 Correo Usa un correo que sea tuyo y que puedas abrir hoy”.",
+        "pt": "Aqui: «1 Correo Usa un correo que sea tuyo y que puedas abrir hoy»."
+       }
+      },
+      {
+       "verb": "walkTo",
+       "target": "#gh3",
+       "text": {
+        "es": "Aquí: «3 GitHub Crea tu cuenta en github.com con ese correo».",
+        "en": "Here: “3 GitHub Crea tu cuenta en github.com con ese correo”.",
+        "pt": "Aqui: «3 GitHub Crea tu cuenta en github.com con ese correo»."
+       }
+      },
+      {
+       "verb": "walkTo",
+       "target": "#gh4",
+       "text": {
+        "es": "Aquí: «4 Primer repo + README Un repositorio público y un README que diga quién eres».",
+        "en": "Here: “4 Primer repo + README Un repositorio público y un README que diga quién eres”.",
+        "pt": "Aqui: «4 Primer repo + README Un repositorio público y un README que diga quién eres»."
+       }
+      },
+      {
+       "verb": "walkTo",
+       "target": "#h-pc",
+       "text": {
+        "es": "Aquí: «Private Client · flujo».",
+        "en": "Here: “Private Client · flujo”.",
+        "pt": "Aqui: «Private Client · flujo»."
+       }
+      },
+      {
+       "verb": "walkTo",
+       "target": "a[href=\"https://github.com/menloresearch/asimov-1\"]",
+       "text": {
+        "es": "Aquí: «github.com/menloresearch/asimov-1».",
+        "en": "Here: “github.com/menloresearch/asimov-1”.",
+        "pt": "Aqui: «github.com/menloresearch/asimov-1»."
+       }
+      },
+      {
+       "verb": "nod"
+      }
+     ],
+     "created": "2026-11-28T04:50:00Z",
+     "goal": "Crear mi primer GitHub: correo, cuenta, repositorio y README",
+     "receipt": {
+      "sha256": "8810feef70c7e552cf64b3885c2e7b68d45c461a690bc3ea42955fff3c5bee1e",
+      "prev": "GENESIS",
+      "authority": "HUMAN://ROOT",
+      "state": "AWAITING_APPROVAL"
+     }
+    }
+   },
+   "seal": {
+    "algorithm": "sha256/canon-json",
+    "authority": "HUMAN://ROOT",
+    "prev": "6b92ea4e18e16f422cfb7385386d31ac636c217cfb5b5ab3cd56d0eb1b3414fb",
+    "sha256": "3042ad6f1f2a137ca15136332f6431349b11a5773a4d680d83ea6d838b9d2e97"
+   }
+  }
+ ]
+}
