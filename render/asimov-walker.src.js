@@ -127,24 +127,35 @@ const CSS = `
   font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
 *{pointer-events:none!important;box-sizing:border-box}
 .sheet,.sheet *{pointer-events:auto!important}
-.sheet{position:absolute;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);
-  width:min(440px,calc(100vw - 20px));max-height:min(62vh,520px);overflow:auto;background:var(--aw-bub-bg,#fffaf0);
-  color:var(--aw-bub-ink,#151515);border:1.5px solid var(--aw-bub-bd,#151515);border-radius:16px;padding:12px 14px;
+.sheet{position:absolute;left:50%;bottom:max(12px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);
+  width:min(440px,calc(100vw - 20px));display:flex;flex-direction:column;overflow:hidden;
+  max-height:min(62vh,520px);background:var(--aw-bub-bg,#fffaf0);
+  color:var(--aw-bub-ink,#151515);border:1.5px solid var(--aw-bub-bd,#151515);border-radius:16px;padding:0;
   box-shadow:4px 4px 0 var(--aw-bub-bd,#151515);z-index:2}
 .sheet[hidden]{display:none}
+.sheet .bd{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:12px 14px 4px}
+.sheet .bd:focus-visible{outline:2px solid var(--aw-ring,#00687a);outline-offset:-3px}
+.sheet .ft{flex:0 0 auto;padding:8px 14px 10px;border-top:1px dashed var(--aw-lane-line,rgba(127,127,127,.38));background:var(--aw-bub-bg,#fffaf0)}
+.sheet.more .ft{box-shadow:0 -10px 14px -10px rgba(0,0,0,.35)}
+@media (max-width:760px),(max-aspect-ratio:3/4){
+  .sheet{width:calc(100vw - 16px);bottom:max(8px,env(safe-area-inset-bottom,0px));
+    max-height:calc(88vh - 16px - env(safe-area-inset-bottom,0px));max-height:calc(88dvh - 16px - env(safe-area-inset-bottom,0px))}
+  .sheet .bd{padding:10px 12px 4px}.sheet .ft{padding:8px 12px 10px}
+  .sheet h3{font-size:14.5px}.sheet ol{margin:6px 0;font-size:13px}}
 .sheet h3{margin:0 0 4px;font:700 15px/1.3 system-ui,sans-serif}
 .sheet .pg{display:block;font:11px/1.35 ui-monospace,Menlo,monospace;opacity:.75;word-break:break-all}
 .sheet ol{margin:8px 0;padding-left:22px;font-size:13.5px;line-height:1.4}
 .sheet li{margin:3px 0}.sheet li code{font:11px ui-monospace,Menlo,monospace;opacity:.7}
 .sheet .wr{color:var(--aw-warn,#8a5a00);font:600 12px/1.35 ui-monospace,Menlo,monospace;margin:4px 0;word-break:break-all}
-.sheet .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sheet .row{display:flex;gap:8px;flex-wrap:wrap}
 .sheet button{font:600 15px system-ui,sans-serif;min-height:48px;min-width:44px;border-radius:12px;cursor:pointer;
   border:1.5px solid var(--aw-ring,#00687a);background:transparent;color:var(--aw-bub-ink,#151515);padding:0 14px}
-.sheet .ok{position:relative;overflow:hidden;flex:1 1 220px;touch-action:none;user-select:none;-webkit-user-select:none}
+.sheet .ok{position:relative;overflow:hidden;flex:1 1 180px;line-height:1.2;padding:6px 14px;touch-action:none;user-select:none;-webkit-user-select:none}
 .sheet .ok i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--aw-ring,#00687a);opacity:.28}
 .sheet .ok span{position:relative}
 .sheet .ok.done{background:var(--aw-ring,#00687a);color:var(--aw-bub-bg,#fffaf0)}
 .sheet button:focus-visible{outline:3px solid var(--aw-ring,#00687a);outline-offset:2px}
+.sheet .no{flex:0 0 auto}
 .sheet .hn{display:block;font-size:11.5px;opacity:.75;margin-top:6px}
 .bot{position:absolute;left:0;top:0;will-change:transform;transition:opacity .18s}
 .bot.fade{opacity:0}
@@ -190,9 +201,9 @@ class AsimovWalker extends HTMLElement {
       <div class="bub" part="bubble"><span class="vz" part="mouth" aria-hidden="true"><b></b></span><span class="t"></span><span class="rc"></span><span class="lb"></span></div>
       <div class="sr" role="status" aria-live="polite"></div>
       <div class="sheet" part="sheet" role="dialog" aria-modal="false" aria-labelledby="aw-sh-t" aria-describedby="aw-sh-h" hidden>
-        <h3 id="aw-sh-t"></h3><span class="pg"></span><div class="wr" hidden></div><ol></ol>
-        <div class="row"><button class="ok" type="button" aria-describedby="aw-sh-h"><i></i><span></span></button><button class="no" type="button"></button></div>
-        <span class="hn" id="aw-sh-h"></span></div>`;
+        <div class="bd" tabindex="0" role="region" aria-labelledby="aw-sh-t"><h3 id="aw-sh-t"></h3><span class="pg"></span><div class="wr" hidden></div><ol></ol></div>
+        <div class="ft"><div class="row"><button class="ok" type="button" aria-describedby="aw-sh-h"><i></i><span></span></button><button class="no" type="button"></button></div>
+        <span class="hn" id="aw-sh-h"></span></div></div>`;
     this.style.setProperty("--atlas", `url(${ATLAS})`);
     this.$ = s => r.querySelector(s);
     this.bot = this.$(".bot"); this.fig = this.$(".fig"); this.layers = [...r.querySelectorAll(".s")];
@@ -518,6 +529,8 @@ class AsimovWalker extends HTMLElement {
     ok.hidden = !!errors; ok.classList.remove("done"); bar.style.width = "0"; ok.querySelector("span").textContent = T.hold;
     no.textContent = errors ? T.close : T.no; this.$("#aw-sh-h").textContent = errors ? "" : T.hint;
     sh.hidden = false;
+    const bd = this.$(".sheet .bd"), more = () => sh.classList.toggle("more", bd.scrollTop + bd.clientHeight < bd.scrollHeight - 2);
+    bd.scrollTop = 0; more(); bd.onscroll = more;
     return new Promise(res => {
       let t0 = 0, raf = 0, held = false, fin = false;
       const end = v => { if (fin) return; fin = true; cancelAnimationFrame(raf);
